@@ -122,6 +122,46 @@ TEST_CASE("DeluQ: a saved set has its sound, and the preset's name", "[deluq]") 
 	}
 }
 
+// A host plays the other tracks later by the latency that a plugin reports: at every rate a note has to be heard that long after it is
+// sent, no more and no less.
+TEST_CASE("DeluQ: a note is as late as the plugin says, at every rate and block size", "[deluq]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	auto const& kick = *std::ranges::find(deluq::presets(), std::string("R01 KICK"), &deluq::Preset::name);
+	constexpr double kSentAt = 0.1; // seconds
+	auto const heardAfter = [&](double rate, int block) {
+		SynthProcessor plugin;
+		REQUIRE(plugin.loadDelugeXmlPreset(kick.xml, kick.name) == Error::NONE);
+		plugin.prepareToPlay(rate, block);
+		int const sentAt = int(std::lround(kSentAt * rate));
+		juce::AudioBuffer<float> audio(2, block);
+		int heard = -1;
+		for (int at = 0; heard < 0 && at < int(rate); at += block) {
+			audio.clear();
+			juce::MidiBuffer midi;
+			if (sentAt >= at && sentAt < at + block) {
+				midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(127)), sentAt - at);
+			}
+			plugin.processBlock(audio, midi);
+			for (int i = 0; heard < 0 && i < block; i++) {
+				heard = std::abs(audio.getSample(0, i)) > 0.02f ? at + i : -1;
+			}
+		}
+		REQUIRE(heard >= 0);
+		double const late = (heard - sentAt - plugin.getLatencySamples()) / rate;
+		plugin.releaseResources();
+		return late;
+	};
+	double const itsAttack = heardAfter(44100.0, 512);
+	CHECK(itsAttack >= 0);
+	CHECK(itsAttack < 0.003);
+	for (double const rate : {44100.0, 48000.0, 88200.0, 96000.0}) {
+		for (int const block : {64, 100, 512}) {
+			INFO(rate << " Hz, blocks of " << block);
+			CHECK(std::abs(heardAfter(rate, block) - itsAttack) < 0.0002);
+		}
+	}
+}
+
 TEST_CASE("DeluQ: its window opens, and takes a preset dropped on it", "[deluq]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	SynthProcessor plugin;
