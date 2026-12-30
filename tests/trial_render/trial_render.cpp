@@ -4,6 +4,7 @@
 // notes: a line per note, "tick length note velocity", 96 ticks a beat, 120 BPM. windows.txt: a line per render as DeluQ cut it,
 // "frames tick", the tick the last one played before that render; a number instead renders windows of that many frames.
 #include "host_shim/engine_context.h"
+#include "host_shim/memory_shim.h"
 #include "host_shim/model/song/song.h"
 #include "host_shim/model_stack_storage.h"
 #include "host_shim/vst_sound.h"
@@ -108,6 +109,13 @@ int main(int argc, char** argv) {
 			starts.push_back(x);
 		}
 	}
+	std::ifstream sent;
+	if (char const* path = std::getenv("PT_SEND")) {
+		sent.open(path, std::ios::binary);
+	}
+	else {
+		sent.setstate(std::ios::failbit);
+	}
 	int windowNumber = -1;
 	for (Window const& w : windows) {
 		windowNumber++;
@@ -120,6 +128,7 @@ int main(int argc, char** argv) {
 			}
 			for (Note const& n : notes) {
 				if (n.tick == tick && starts.empty()) {
+					RtAllocGuard const noMemoryNow;
 					sound->noteOn(ms, n.note, zeroMpe, 0, 0, 0, n.velocity, 16);
 				}
 			}
@@ -138,9 +147,15 @@ int main(int argc, char** argv) {
 		std::fill(out.begin(), out.end(), StereoSample{0, 0});
 		std::fill_n(ctx->reverbMemory.begin(), w.frames, 0);
 		auto const before = std::chrono::steady_clock::now();
-		sound->render(ms, out, ctx->reverbMemory.data(), 0);
+		{
+			RtAllocGuard const noMemoryNow;
+			sound->render(ms, out, ctx->reverbMemory.data(), 0);
+		}
 		seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
 		track.write((char const*)out.data(), (std::streamsize)out.size_bytes());
+		if (sent) { // PT_SEND: what the reverb gets, in place of this engine's own send
+			sent.read((char*)ctx->reverbMemory.data(), (std::streamsize)(w.frames * 4));
+		}
 		send.write((char const*)ctx->reverbMemory.data(), (std::streamsize)(w.frames * 4));
 		std::fill(out.begin(), out.end(), StereoSample{0, 0});
 		// As DeluQ gives the return, with no ducking; the plugin itself gives it twice that (SynthProcessor.cpp).
@@ -149,8 +164,9 @@ int main(int argc, char** argv) {
 		ret.write((char const*)out.data(), (std::streamsize)out.size_bytes());
 		ctx->audioSampleTimer += (uint32_t)w.frames;
 	}
-	std::fprintf(stderr, "sound render: %.4f s, non-fatal engine errors %llu\n", seconds,
-	             (unsigned long long)ctx->nonFatalErrorCount.load());
+	std::fprintf(stderr, "sound render: %.4f s, non-fatal engine errors %llu, memory taken or freed in notes and renders %llu\n", seconds,
+	             (unsigned long long)ctx->nonFatalErrorCount.load(),
+	             (unsigned long long)(getRtAllocViolationCount() + getRtDeallocViolationCount()));
 	sound->killAllVoices();
 	sound.reset();
 	currentSong = nullptr;

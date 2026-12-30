@@ -210,7 +210,7 @@ else()
 endif()
 
 # The plugin trial's offline host of the engine (trial_render/trial_render.cpp)
-add_executable(trial_render trial_render/trial_render.cpp)
+add_executable(trial_render trial_render/trial_render.cpp rt_safety/rt_global_new_trap.cpp)
 target_link_libraries(trial_render PRIVATE deluge_core deluge_build_options)
 
 # The plugin trial's host of the built VST3 (trial_host/trial_host.cpp)
