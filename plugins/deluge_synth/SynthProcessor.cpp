@@ -1,5 +1,10 @@
 #include "plugins/deluge_synth/SynthProcessor.h"
+#if DELUQ_PLUGIN
+#include "plugins/deluq/DeluqEditor.h"
+#include "plugins/deluq/DeluqPresetList.h"
+#else
 #include "plugins/deluge_synth/SynthEditor.h"
+#endif
 
 #include "common/denormal_guard.h"
 #include "dsp/dx/dx7note.h"
@@ -172,6 +177,9 @@ SynthProcessor::SynthProcessor()
 	resampler_.prepare(BlockResampler::Mode::SynthOutputOnly, 44100.0, 512);
 	setLatencySamples(resampler_.getLatencySamples());
 	updateTailLengthEstimate();
+#if DELUQ_PLUGIN
+	(void)loadDelugeXmlPreset(deluq::firstPreset().xml, deluq::firstPreset().name);
+#endif
 }
 
 SynthProcessor::~SynthProcessor() {
@@ -1007,6 +1015,15 @@ Error SynthProcessor::loadDelugeState(std::string_view xml, std::shared_ptr<cons
 		lastErrorText_ = "Invalid or incompatible Deluge XML patch.";
 		return Error::FILE_CORRUPTED;
 	}
+#if DELUQ_PLUGIN
+	// The Deluge's own synths have a plugin of their own, by another developer; what plays here goes on
+	if (!snap->sound || !snap->sound->hosted_) {
+		destroyParsedPatchState(std::move(snap));
+		std::lock_guard<std::mutex> lock(stateSnapshotMutex_);
+		lastErrorText_ = deluq::kNotOurs;
+		return Error::FILE_UNSUPPORTED;
+	}
+#endif
 
 	{
 		std::lock_guard<std::mutex> lock(stateSnapshotMutex_);
@@ -2189,7 +2206,11 @@ void SynthProcessor::setDx7Feedback(int sourceIndex, uint8_t feedback0To7) {
 }
 
 juce::AudioProcessorEditor* SynthProcessor::createEditor() {
+#if DELUQ_PLUGIN
+	return new deluq::DeluqEditor(*this);
+#else
 	return new SynthEditor(*this);
+#endif
 }
 
 } // namespace deluge::vst

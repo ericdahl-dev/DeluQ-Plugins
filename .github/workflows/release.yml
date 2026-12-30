@@ -43,7 +43,7 @@ jobs:
         run: |
           mkdir out
           find build/macos-release/plugins -name '*.vst3' -type d -prune -exec cp -R {} out/ \;
-          test "$(ls -d out/*.vst3 | wc -l)" -eq 2
+          test -d out/DeluQ.vst3
       - name: Put the certificate in a keychain of its own
         env:
           MAC_DEVID_CERT_P12_BASE64: ${{ secrets.MAC_DEVID_CERT_P12_BASE64 }}
@@ -96,7 +96,7 @@ jobs:
           done
       - name: Pack
         run: |
-          cp -R tests/sounds/presets out/Presets
+          cp -R plugins/deluq/presets out/Presets
           cp docs/install-mac.md LICENSE NOTICE.md out/
           name=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo "${GITHUB_SHA::8}")
           ditto -c -k out "deluq-plugins-mac-$name.zip"

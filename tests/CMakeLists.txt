@@ -150,6 +150,18 @@ target_link_libraries(deluge_ui_widgets_tests
         deluge_build_options
 )
 
+# DeluQ's plugin: the same sources with DELUQ_PLUGIN (../plugins/deluq)
+add_executable(deluq_plugin_tests
+    unit/deluq_plugin_test.cpp
+    ../plugins/deluq/DeluqEditor.cpp
+    ../plugins/deluq/DeluqPresetList.cpp
+    ../plugins/deluge_synth/SynthProcessor.cpp
+)
+target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 JucePlugin_Name="DeluQ"
+    DELUGE_VST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+target_include_directories(deluq_plugin_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq)
+target_link_libraries(deluq_plugin_tests PRIVATE DeluqPresets deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
+
 add_subdirectory(vst3_smoke_host)
 
 if(DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -207,6 +219,7 @@ else()
     catch_discover_tests(deluge_fx_ws5_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
     catch_discover_tests(deluge_core_ws6_embedded_audio_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
     catch_discover_tests(deluge_ui_widgets_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
+    catch_discover_tests(deluq_plugin_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
 endif()
 
 # The plugin trial's offline host of the engine (trial_render/trial_render.cpp)
