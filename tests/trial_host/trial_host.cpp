@@ -138,6 +138,16 @@ int main(int argc, char** argv) {
 	for (int a = 7; a + 2 < argc; a += 3) {
 		auto one = std::make_unique<Instance>();
 		one->plugin = load(formats, argv[2], rate, block, slurp(argv[a]));
+		if (std::getenv("PT_AGAIN") != nullptr) { // as a saved set: the state read back from the plugin, given to a new one
+			juce::MemoryBlock saved;
+			one->plugin->getStateInformation(saved);
+			auto next = load(formats, argv[2], rate, block, slurp(argv[a]));
+			next->setStateInformation(saved.getData(), (int)saved.getSize());
+			juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+			next->prepareToPlay(rate, block);
+			one->plugin->releaseResources();
+			one->plugin = std::move(next);
+		}
 		one->plugin->setPlayHead(&one->head);
 		one->buffer.setSize(2, block);
 		std::ifstream notes(argv[a + 1]);

@@ -219,3 +219,8 @@ target_compile_definitions(trial_host PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_
     JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
 target_link_libraries(trial_host PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags deluge_build_options)
 target_compile_features(trial_host PRIVATE cxx_std_23)
+
+# FM1-8P's no-sound gate in this build
+add_executable(trial_gate trial_gate/trial_gate.cpp)
+target_include_directories(trial_gate PRIVATE ${CMAKE_SOURCE_DIR}/engine/hosted/fm1-8p/engine)
+target_link_libraries(trial_gate PRIVATE deluge_core deluge_build_options)
