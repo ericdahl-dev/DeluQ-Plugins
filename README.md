@@ -4,8 +4,8 @@ Instrument and effect plugins (VST3) with the sounds of [DeluQ](https://github.c
 made on DeluQ can go on in a DAW with its notes and its sounds. DeluQ is the open source Deluge firmware's engine running
 headless on a small Linux board.
 
-**Early work.** There is nothing to install yet. It builds and passes on Linux only. No build for the Mac has been made,
-and it hasn't been loaded in a DAW. Names, parameters and saved state will change.
+**Early work.** There is no release yet. CI builds it for Linux and for Macs with Apple silicon, but it hasn't been loaded in a
+DAW. Names, parameters and saved state will change.
 
 ## What is here
 
@@ -18,7 +18,7 @@ and it hasn't been loaded in a DAW. Names, parameters and saved state will chang
 
 ## What is planned
 
-1. A build for Macs with Apple silicon.
+1. A build for Macs with Apple silicon that is known to work in a DAW, and a signed one.
 2. DeluQ's synths with their presets and eight knobs, one synth at a time in each plugin.
 3. The song's reverb as an effect for a return track.
 4. The Deluge's own synths with DeluQ's version of the engine. Until then, a preset made with a newer firmware than 1.3 can
@@ -32,7 +32,8 @@ cmake --build --preset linux-release
 ctest --preset linux-release --output-on-failure
 ```
 
-One test, "sync level labels, file value 7 timing", fails: it expects the arpeggiator's timing from before the correction.
+`tests/sounds/check.sh build/linux-release` plays presets through the built plugin and compares every sample with what is
+expected on all machines (on Linux under `xvfb-run -a`).
 
 ## License
 

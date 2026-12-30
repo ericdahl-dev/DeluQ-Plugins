@@ -1,0 +1,17 @@
+dialect: american
+scope: all
+
+# JUCE's own names: Colour, Justification::centred, getCentre(), the *_artefacts build folders, and names made from them.
+colour
+colours
+coloured
+centre
+centres
+centred
+artefact
+artefacts
+initialiser
+initialisers
+
+# The Deluge firmware's code, and DeluQ's synths, which are kept in DeluQ.
+path: engine/
