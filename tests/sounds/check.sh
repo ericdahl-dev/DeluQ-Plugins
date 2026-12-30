@@ -14,7 +14,7 @@ failed=0
 for preset in "$here"/presets/*.XML; do
 	name=$(basename "$preset" .XML)
 	"$build/tests/trial_host" synth "$plugin" 44100 512 8 one "$preset" "$here/notes.txt" "$out/a.raw" >"$out/log" 2>&1 || { cat "$out/log"; exit 1; }
-	if [ -z "$(head -c 400000 "$out/a.raw" | tr -d '\0' | head -c 1 | od -An -tx1)" ]; then echo "SILENT   $name"; failed=1; fi
+	if [ "$(LC_ALL=C tr -d '\0' <"$out/a.raw" | wc -c)" -lt 1000 ]; then echo "SILENT   $name"; failed=1; fi
 	got=$(sum "$out/a.raw")
 	if [ "$mode" = write ]; then echo "$got $name"; continue; fi
 	want=$(grep -F " $name" "$here/expected.txt" | cut -d' ' -f1 || true)
