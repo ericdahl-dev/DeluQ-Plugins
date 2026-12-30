@@ -1,8 +1,11 @@
 // FM1-8P's no-sound gate (engine/hosted/gate) in the plugin's own build: 32 factory tones, the hashes of the engine's own tree.
+extern "C" {
 #include "hosted/gate/fm18p_gate.h"
+}
 #include "hosted/gate/fm18p_gate_expected.h"
 #include "fm18p_factory_tones.h"
 #include <cstdio>
+#include <initializer_list>
 
 int main() {
 	static fm_engine engine;

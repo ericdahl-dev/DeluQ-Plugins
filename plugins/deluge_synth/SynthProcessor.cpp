@@ -468,9 +468,17 @@ void SynthProcessor::internalChunkCallback(void* userData, std::span<const Stere
 		}
 		const auto now = chunkEvents.first(taken);
 		chunkEvents = chunkEvents.subspan(taken);
-		const std::size_t to = chunkEvents.empty()
-		                           ? outAudio.size()
-		                           : std::min(outAudio.size(), static_cast<std::size_t>(chunkEvents.front().sampleOffset));
+		std::size_t to = chunkEvents.empty()
+		                     ? outAudio.size()
+		                     : std::min(outAudio.size(), static_cast<std::size_t>(chunkEvents.front().sampleOffset));
+		// A synced arpeggiator steps on the song's ticks, so the pieces end there too.
+		if (self->ctx_->transport.isPlaying && self->sound_->arpSettings.mode != ArpMode::OFF
+		    && self->sound_->arpSettings.syncLevel != SYNC_LEVEL_NONE) {
+			const double ticks = self->chunkPpqAccumulator_ * 96.0;
+			const double samplesPerTick = BlockResampler::kInternalSampleRate * 60.0 / (self->ctx_->transport.bpm * 96.0);
+			const double left = std::ceil((std::floor(ticks + 1e-4) + 1.0 - ticks) * samplesPerTick - 1e-3);
+			to = std::min(to, from + static_cast<std::size_t>(std::max(left, 1.0)));
+		}
 		self->processInternalChunk(outAudio.subspan(from, to - from), now);
 		from = to;
 	}
@@ -505,8 +513,8 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 	        : chunkPpqAccumulator_;
 	if (ctx_->transport.isPlaying && sound_->arpSettings.mode != ArpMode::OFF
 	    && sound_->arpSettings.syncLevel != SYNC_LEVEL_NONE) {
-		const int64_t tickNow = static_cast<int64_t>(chunkPpqAccumulator_ * 96.0);
-		const int64_t nextChunkTick = static_cast<int64_t>(chunkEndPpq * 96.0);
+		const int64_t tickNow = static_cast<int64_t>(chunkPpqAccumulator_ * 96.0 + 1e-4);
+		const int64_t nextChunkTick = static_cast<int64_t>(chunkEndPpq * 96.0 + 1e-4);
 		// Include tickNow when we haven't processed it yet (or jumped), and every new integer tick up to nextChunkTick - 1
 		// (or at least tickNow itself if the chunk stays inside the same fractional tick).
 		const int64_t startTick = (lastArpSyncTick_ < 0 || tickNow != lastArpSyncTick_) ? tickNow : (lastArpSyncTick_ + 1);
