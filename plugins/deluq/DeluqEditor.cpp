@@ -25,7 +25,7 @@ void DeluqEditor::paint(juce::Graphics& g) {
 	g.setColour(juce::Colours::white);
 	g.setFont(juce::FontOptions(30.0f, juce::Font::bold));
 	g.drawText("DeluQ", 0, 14, getWidth(), 36, juce::Justification::centred);
-	g.setColour(juce::Colours::grey);
+	g.setColour(juce::Colour(0xff9aa0a6));
 	g.setFont(juce::FontOptions(13.0f));
 	g.drawText("Test version. Drop a DeluQ preset here to play it.", 0, 50, getWidth(), 20, juce::Justification::centred);
 }
