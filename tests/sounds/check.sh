@@ -6,7 +6,7 @@
 set -euo pipefail
 build=$1; mode=${2:-check}
 here=$(cd "$(dirname "$0")" && pwd)
-plugin=$(find "$build/plugins/deluge_synth" -name 'DelugeSynth.vst3' -type d | head -1)
+plugin=$(find "$build/plugins/deluq" -name 'DeluQ.vst3' -type d | head -1)
 out=$(mktemp -d)
 trap 'rm -r "$out"' EXIT
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }

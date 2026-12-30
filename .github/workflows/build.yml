@@ -70,7 +70,7 @@ jobs:
             codesign --force --deep --sign - "$p"
             codesign --verify --deep --strict --verbose=2 "$p"
           done
-          cp -R tests/sounds/presets out/Presets
+          cp -R plugins/deluq/presets out/Presets
           cp docs/install-mac.md LICENSE NOTICE.md out/
           ditto -c -k out deluq-plugins-mac.zip
       - uses: actions/upload-artifact@v4
