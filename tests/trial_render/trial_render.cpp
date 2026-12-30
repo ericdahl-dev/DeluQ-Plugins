@@ -1,0 +1,138 @@
+// The trial's offline host of the plugin's engine, without the plugin around it: a preset and notes in, the sound's own output, its
+// reverb send and the reverb's return out, as raw 32-bit words, so that they can be set beside a render by DeluQ.
+//   trial_render <preset.xml> <notes> <windows.txt | frames a window> <out folder> [seconds] [reverb: model room damp width hpf lpf]
+// notes: a line per note, "tick length note velocity", 96 ticks a beat, 120 BPM. windows.txt: a line per render as DeluQ cut it,
+// "frames tick", the tick the last one played before that render; a number instead renders windows of that many frames.
+#include "host_shim/engine_context.h"
+#include "host_shim/model/song/song.h"
+#include "host_shim/model_stack_storage.h"
+#include "host_shim/vst_sound.h"
+#include "host_shim/xml_memory_io.h"
+#include "modulation/params/param_manager.h"
+#include "modulation/params/param_set.h"
+#include "modulation/patch/patch_cable_set.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace deluge::vst;
+
+namespace {
+struct Note {
+	int64_t tick, length;
+	int note, velocity;
+};
+struct Window {
+	size_t frames;
+	int64_t tick;
+};
+} // namespace
+
+int main(int argc, char** argv) {
+	if (argc < 5) {
+		std::cerr << "trial_render <preset.xml> <notes> <windows.txt | frames> <out folder> [seconds] [model room damp width hpf lpf]\n";
+		return 2;
+	}
+	std::ifstream in(argv[1], std::ios::binary);
+	std::string const xml{std::istreambuf_iterator<char>(in), {}};
+	std::vector<Note> notes;
+	std::ifstream notesIn(argv[2]);
+	for (Note n; notesIn >> n.tick >> n.length >> n.note >> n.velocity;) {
+		notes.push_back(n);
+	}
+	constexpr double kSamplesPerTick = 44100.0 * 60 / 120 / 96;
+	std::vector<Window> windows;
+	if (int const fixed = std::atoi(argv[3]); fixed > 0) {
+		double const seconds = argc > 5 ? std::atof(argv[5]) : 10;
+		for (int64_t at = 0; at < seconds * 44100; at += fixed) {
+			windows.push_back({(size_t)fixed, (int64_t)(at / kSamplesPerTick)});
+		}
+	}
+	else {
+		std::ifstream w(argv[3]);
+		for (Window x; w >> x.frames >> x.tick;) {
+			windows.push_back(x);
+		}
+	}
+
+	auto ctx = std::make_unique<EngineContext>();
+	Song song(ctx->song);
+	currentSong = &song;
+	ScopedEngineContext scope(*ctx);
+	auto sound = std::make_unique<VstSound>();
+	ParamManagerForTimeline pm;
+	auto const loaded = loadSoundPatchFromXml(xml, *ctx, song, *sound, pm);
+	currentSong = &song;
+	if (loaded.error != Error::NONE) {
+		std::cerr << "the preset didn't load\n";
+		return 1;
+	}
+	for (auto const& w : loaded.warnings) {
+		std::cerr << "warning: " << w << "\n";
+	}
+	sound->prepare();
+	ctx->transport.setBpm(120);
+	ctx->transport.isPlaying = true;
+	if (argc > 11) {
+		ctx->reverb.setModel((deluge::dsp::Reverb::Model)std::atoi(argv[6]));
+		ctx->reverb.setRoomSize((float)std::atof(argv[7]));
+		ctx->reverb.setDamping((float)std::atof(argv[8]));
+		ctx->reverb.setWidth((float)std::atof(argv[9]));
+		ctx->reverb.setHPF((float)std::atof(argv[10]));
+		ctx->reverb.setLPF((float)std::atof(argv[11]));
+	}
+
+	std::string const dir = argv[4];
+	std::ofstream track(dir + "/track.raw", std::ios::binary), send(dir + "/send.raw", std::ios::binary),
+	    ret(dir + "/return.raw", std::ios::binary);
+	ModelStackStorage storage;
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(storage.raw(), &song, sound.get(), nullptr, &pm);
+	constexpr int16_t zeroMpe[3] = {0, 0, 0};
+	int64_t done = -1;
+	double seconds = 0;
+	for (Window const& w : windows) {
+		for (; done < w.tick; done++) {
+			int64_t const tick = done + 1;
+			for (Note const& n : notes) {
+				if (n.tick + n.length == tick) {
+					sound->noteOff(ms, n.note);
+				}
+			}
+			for (Note const& n : notes) {
+				if (n.tick == tick) {
+					sound->noteOn(ms, n.note, zeroMpe, 0, 0, 0, n.velocity, 16);
+				}
+			}
+			if (sound->arpSettings.mode != ArpMode::OFF && sound->arpSettings.syncLevel != SYNC_LEVEL_NONE
+			    && sound->arpeggiator.hasAnyInputNotesActive()) {
+				sound->doTickForwardForArp(ms, (uint32_t)tick);
+				sound->reassessRenderSkippingStatus(ms->addSoundFlags());
+			}
+		}
+		std::span<StereoSample> out(ctx->renderingMemory.data(), w.frames);
+		std::fill(out.begin(), out.end(), StereoSample{0, 0});
+		std::fill_n(ctx->reverbMemory.begin(), w.frames, 0);
+		auto const before = std::chrono::steady_clock::now();
+		sound->render(ms, out, ctx->reverbMemory.data(), 0);
+		seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+		track.write((char const*)out.data(), (std::streamsize)out.size_bytes());
+		send.write((char const*)ctx->reverbMemory.data(), (std::streamsize)(w.frames * 4));
+		std::fill(out.begin(), out.end(), StereoSample{0, 0});
+		ctx->reverb.setPanLevels(1 << 30, 1 << 30);
+		ctx->reverb.process(std::span<int32_t>(ctx->reverbMemory.data(), w.frames), out);
+		ret.write((char const*)out.data(), (std::streamsize)out.size_bytes());
+		ctx->audioSampleTimer += (uint32_t)w.frames;
+	}
+	std::fprintf(stderr, "sound render: %.4f s, non-fatal engine errors %llu\n", seconds,
+	             (unsigned long long)ctx->nonFatalErrorCount.load());
+	sound->killAllVoices();
+	sound.reset();
+	currentSong = nullptr;
+	return 0;
+}

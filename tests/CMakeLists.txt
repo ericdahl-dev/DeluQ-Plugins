@@ -208,3 +208,7 @@ else()
     catch_discover_tests(deluge_core_ws6_embedded_audio_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
     catch_discover_tests(deluge_ui_widgets_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
 endif()
+
+# The plugin trial's offline host of the engine (trial_render/trial_render.cpp)
+add_executable(trial_render trial_render/trial_render.cpp)
+target_link_libraries(trial_render PRIVATE deluge_core deluge_build_options)
