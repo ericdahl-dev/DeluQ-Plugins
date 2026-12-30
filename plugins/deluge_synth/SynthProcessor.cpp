@@ -458,7 +458,22 @@ void SynthProcessor::internalChunkCallback(void* userData, std::span<const Stere
                                            std::span<StereoSample> outAudio,
                                            std::span<const BlockResampler::TimedMidiEvent> chunkEvents) {
 	auto* self = static_cast<SynthProcessor*>(userData);
-	self->processInternalChunk(outAudio, chunkEvents);
+	// A note starts on its own sample: the chunk is rendered in pieces, cut where events lie, as DeluQ cuts its renders at the
+	// song's ticks. (Before, every event took effect at the start of its chunk of 64 samples, up to 1.4 ms early.)
+	std::size_t from = 0;
+	while (from < outAudio.size()) {
+		std::size_t taken = 0;
+		while (taken < chunkEvents.size() && static_cast<std::size_t>(chunkEvents[taken].sampleOffset) <= from) {
+			++taken;
+		}
+		const auto now = chunkEvents.first(taken);
+		chunkEvents = chunkEvents.subspan(taken);
+		const std::size_t to = chunkEvents.empty()
+		                           ? outAudio.size()
+		                           : std::min(outAudio.size(), static_cast<std::size_t>(chunkEvents.front().sampleOffset));
+		self->processInternalChunk(outAudio.subspan(from, to - from), now);
+		from = to;
+	}
 }
 
 void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
@@ -542,8 +557,9 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 	sound_->render(ms, renderSpan, ctx_->reverbMemory.data(), sideChainHitPending);
 
 	// 3. Explicit post-Sound::render Reverb step (§2.6)
-	int32_t revAmpL = ONE_Q31 >> 1;
-	int32_t revAmpR = ONE_Q31 >> 1;
+	// As the firmware's renderReverb() without ducking: 2^29 (it was twice that)
+	int32_t revAmpL = 1 << 29;
+	int32_t revAmpR = 1 << 29;
 	if (ctx_->reverbPan != 0) {
 		int32_t panL = 0;
 		int32_t panR = 0;
