@@ -33,6 +33,9 @@ std::string serializeFxDoc(VstFxHost& fx, ParamManagerForTimeline& pm, EngineCon
 	writer.writeAttribute("outputTrimDb", juce::String(rt.outputTrimDb, 4).toRawUTF8());
 	writer.writeAttribute("dryWet", juce::String(rt.dryWet, 6).toRawUTF8());
 	writer.writeAttribute("masterBypass", rt.masterBypass ? 1 : 0);
+	if (rt.reverbReturn) {
+		writer.writeAttribute("reverbReturn", 1);
+	}
 	writer.writeAttribute("wavefold", juce::String(rt.wavefold, 6).toRawUTF8());
 	writer.writeAttribute("compBypass", rt.compBypass ? 1 : 0);
 	writer.writeAttribute("sidechainDuck", juce::String(rt.sidechainDuckAmount, 6).toRawUTF8());
@@ -315,6 +318,22 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 		return;
 	}
 
+	if (runtime_.reverbReturn) {
+		// A track file is the engine's own level with four doublings; a send of 50 gives the reverb a sixteenth of left and right added.
+		for (std::size_t i = 0; i < n; ++i) {
+			ctx_->reverbMemory[i] = static_cast<int32_t>((static_cast<int64_t>(inAudio[i].l) + inAudio[i].r) >> 8);
+			wetBuf[i] = StereoSample{0, 0};
+		}
+		ctx_->reverb.setPanLevels(1 << 29, 1 << 29);
+		ctx_->reverb.process(std::span<int32_t>(ctx_->reverbMemory.data(), n), std::span<StereoSample>(wetBuf.data(), n));
+		for (std::size_t i = 0; i < n; ++i) {
+			outAudio[i].l = static_cast<int32_t>(std::clamp<int64_t>(static_cast<int64_t>(wetBuf[i].l) << 4, INT32_MIN, INT32_MAX));
+			outAudio[i].r = static_cast<int32_t>(std::clamp<int64_t>(static_cast<int64_t>(wetBuf[i].r) << 4, INT32_MIN, INT32_MAX));
+		}
+		ctx_->audioSampleTimer += static_cast<uint32_t>(n);
+		return;
+	}
+
 	std::span<StereoSample> wetSpan(wetBuf.data(), n);
 	auto* unpatched = paramManager_.getUnpatchedParamSet();
 
@@ -510,7 +529,7 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 			                                revSendAmount, panParam >> 1, false);
 		}
 		if (reverbActive || (modFxActive && fx_->getActiveModFXType(&paramManager_) == ModFXType::GRAIN)) {
-			ctx_->reverb.setPanLevels(ONE_Q31 >> 1, ONE_Q31 >> 1);
+			ctx_->reverb.setPanLevels(1 << 29, 1 << 29); // as the firmware's renderReverb() (it was twice that)
 			ctx_->reverb.process(std::span<int32_t>(ctx_->reverbMemory.data(), n), wetSpan);
 		}
 	}
@@ -630,6 +649,7 @@ std::unique_ptr<ParsedFxPresetState> FxProcessor::parseFxXmlToSnapshot(std::stri
 		snap->runtime.outputTrimDb = static_cast<float>(root->getDoubleAttribute("outputTrimDb", 0.0));
 		snap->runtime.dryWet = static_cast<float>(root->getDoubleAttribute("dryWet", 1.0));
 		snap->runtime.masterBypass = root->getBoolAttribute("masterBypass", false);
+		snap->runtime.reverbReturn = root->getBoolAttribute("reverbReturn", false);
 		snap->runtime.wavefold = static_cast<float>(root->getDoubleAttribute("wavefold", 0.0));
 		snap->runtime.compBypass = root->getBoolAttribute("compBypass", false);
 		snap->runtime.sidechainDuckAmount = static_cast<float>(root->getDoubleAttribute("sidechainDuck", 0.0));

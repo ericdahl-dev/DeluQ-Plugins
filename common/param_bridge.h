@@ -179,6 +179,9 @@ public:
 		float outputTrimDb{0.0f};
 		float dryWet{1.0f};
 		bool masterBypass{false};
+	/// The song's reverb alone, wholly wet, for a return track: what comes in is the sum of the tracks' sends, at the
+	/// level of DeluQ's track files; 0 dB is a send of 50. None of the other stages run.
+	bool reverbReturn{false};
 		float wavefold{0.0f}; // 0..1
 		int clippingAmount{0}; // 0..15
 		bool compBypass{false};
