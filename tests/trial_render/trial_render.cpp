@@ -11,6 +11,7 @@
 #include "modulation/params/param_manager.h"
 #include "modulation/params/param_set.h"
 #include "modulation/patch/patch_cable_set.h"
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -93,10 +94,23 @@ int main(int argc, char** argv) {
 	    ret(dir + "/return.raw", std::ios::binary);
 	ModelStackStorage storage;
 	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(storage.raw(), &song, sound.get(), nullptr, &pm);
+	if (char const* late = std::getenv("PT_LATE")) { // the sound was made this many samples before the start: free-running LFOs have moved on
+		ctx->audioSampleTimer = (uint32_t)std::atoll(late);
+	}
 	constexpr int16_t zeroMpe[3] = {0, 0, 0};
 	int64_t done = -1;
 	double seconds = 0;
+	// PT_STARTS: the render each note started in, as DeluQ played it ("window note velocity"; it may spread a chord over several renders)
+	std::vector<std::array<int, 3>> starts;
+	if (char const* path = std::getenv("PT_STARTS")) {
+		std::ifstream s(path);
+		for (std::array<int, 3> x; s >> x[0] >> x[1] >> x[2];) {
+			starts.push_back(x);
+		}
+	}
+	int windowNumber = -1;
 	for (Window const& w : windows) {
+		windowNumber++;
 		for (; done < w.tick; done++) {
 			int64_t const tick = done + 1;
 			for (Note const& n : notes) {
@@ -105,7 +119,7 @@ int main(int argc, char** argv) {
 				}
 			}
 			for (Note const& n : notes) {
-				if (n.tick == tick) {
+				if (n.tick == tick && starts.empty()) {
 					sound->noteOn(ms, n.note, zeroMpe, 0, 0, 0, n.velocity, 16);
 				}
 			}
@@ -113,6 +127,11 @@ int main(int argc, char** argv) {
 			    && sound->arpeggiator.hasAnyInputNotesActive()) {
 				sound->doTickForwardForArp(ms, (uint32_t)tick);
 				sound->reassessRenderSkippingStatus(ms->addSoundFlags());
+			}
+		}
+		for (auto const& s : starts) {
+			if (s[0] == windowNumber) {
+				sound->noteOn(ms, s[1], zeroMpe, 0, 0, 0, s[2], 16);
 			}
 		}
 		std::span<StereoSample> out(ctx->renderingMemory.data(), w.frames);

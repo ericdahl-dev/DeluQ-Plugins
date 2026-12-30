@@ -16,6 +16,7 @@
  */
 
 #include "modulation/params/param_manager.h"
+#include "hosted/hosted_slot.h"
 #include "definitions_cxx.hpp"
 #include "gui/views/view.h"
 #include "memory/general_memory_allocator.h"
@@ -105,6 +106,10 @@ ramError2:
 	destructAndForgetMainParamCollections(); // Don't leak a previous setup. Leaves any expression params in slot 0
 	summaries[3] = summaries[0];             // Shuffle the expression params over, rather than overwriting them
 	summaries[0].paramCollection = new (memoryUnpatched) UnpatchedParamSet(&summaries[0]);
+	for (int32_t p = deluge::modulation::params::UNPATCHED_HOSTED_1; // DeluQ patch 0020: the hosted controls start unset
+	     p <= deluge::modulation::params::UNPATCHED_HOSTED_8; p++) {
+		getUnpatchedParamSet()->params[p].setCurrentValueBasicForSetup(hosted::Slot::kUnset);
+	}
 	summaries[1].paramCollection = new (memoryPatched) PatchedParamSet(&summaries[1]);
 	summaries[2].paramCollection = new (memoryPatchCables) PatchCableSet(&summaries[2]);
 	summaries[4] = {0};

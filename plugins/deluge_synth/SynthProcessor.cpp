@@ -66,6 +66,7 @@ void swapSoundStateImpl(VstSound& src, VstSound& dst, ParamManagerForTimeline& s
 	dst.unisonDetune = src.unisonDetune;
 	dst.unisonStereoSpread = src.unisonStereoSpread;
 	dst.synthMode = src.synthMode;
+	dst.hosted_.swapWith(src.hosted_); // DeluQ: the old engine is freed with the retired snapshot, off the audio thread
 	dst.modulator1ToModulator0 = src.modulator1ToModulator0;
 	dst.sideChainSendLevel = src.sideChainSendLevel;
 	dst.oscillatorSync = src.oscillatorSync;

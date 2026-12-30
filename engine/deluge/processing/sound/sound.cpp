@@ -131,6 +131,17 @@ Sound::Sound() : patcher(kPatcherConfigForSound, globalSourceValues, paramFinalV
 	AudioEngine::registerSound(this);
 }
 
+namespace {
+// DeluQ patch 0020: hands the Sound's eight hosted control params, as this block has them, to its hosted engine
+void applyHostedControls(hosted::Slot& slot, ParamManager* paramManager) {
+	std::array<int32_t, hosted::Engine::kControls> positions;
+	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+		positions[control] = paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_HOSTED_1 + control);
+	}
+	slot.applyControls(positions);
+}
+} // namespace
+
 void Sound::initParams(ParamManager* paramManager) {
 
 	ModControllableAudio::initParams(paramManager);
@@ -431,6 +442,25 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 			return error;
 		}
 		reader.exitTag("osc2", true);
+	}
+
+	// DeluQ patch 0019: every "hosted..." tag is the hosted engine's
+	else if (!strncmp(tagName, "hosted", 6) && hosted::control::indexOfFileName(tagName) < 0) {
+		char hostedName[hosted::Slot::kMaxTagName];
+		strncpy(hostedName, tagName, sizeof hostedName - 1);
+		hostedName[sizeof hostedName - 1] = 0;
+		String hostedText;
+		Error const hostedError = reader.readTagOrAttributeValueString(&hostedText);
+		if (hostedError != Error::NONE) {
+			return hostedError;
+		}
+		if (hosted_.readTag(hostedName, hostedText.get())) {
+			synthMode = SynthMode::FM;
+		}
+		if (hosted_.outOfMemory()) {
+			return Error::INSUFFICIENT_RAM;
+		}
+		reader.exitTag();
 	}
 
 	else if (!strcmp(tagName, "mode")) {
@@ -1607,6 +1637,12 @@ void Sound::noteOff(ModelStackWithThreeMainThings* modelStack, ArpeggiatorBase* 
 void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t noteCodePreArp, int32_t noteCodePostArp,
                                   int32_t velocity, int16_t const* mpeValues, uint32_t sampleSyncLength,
                                   int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel) {
+	if (hosted_) { // DeluQ patches 0019 and 0020: the hosted engine takes the note and picks its own voice
+		applyHostedControls(hosted_, modelStack->paramManager);
+		hosted_->noteOn(noteCodePostArp, velocity);
+		reassessRenderSkippingStatus(modelStack);
+		return;
+	}
 	const ActiveVoice* voiceToReuse = nullptr;
 	const ActiveVoice* voiceForLegato = nullptr;
 
@@ -1864,6 +1900,15 @@ void Sound::noteOffPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
 		midiEngine.sendAllNotesOff(this, outputMidiChannel, kMIDIOutputFilterNoMPE);
 	}
 
+	if (hosted_) { // DeluQ patch 0019: the hosted engine releases the note, or every note; its tail rings out
+		if (noteCode == ALL_NOTES_OFF) {
+			hosted_->allNotesOff();
+		}
+		else {
+			hosted_->noteOff(noteCode);
+		}
+		return;
+	}
 	if (voices_.empty()) {
 		return;
 	}
@@ -2175,7 +2220,7 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
 	// A note that couldn't get a voice yet is only ever started from render(), so we must keep rendering while one is
 	// pending - otherwise it'd stay pending forever (issue #2262)
 	bool skippingStatusNow =
-	    (voices_.empty() && (delay.repeatsUntilAbandon == 0u)
+	    (!isSounding() && (delay.repeatsUntilAbandon == 0u) /* DeluQ patch 0019 */
 	     && !deluge::vst::getActiveContext().stutterer.isStuttering(this)
 	     && ((arpSettings == nullptr) || !getArp()->hasAnyInputNotesActive() || arpSettings->mode == ArpMode::OFF)
 	     && !getArp()->hasPendingNotes(arpSettings));
@@ -2503,17 +2548,23 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 	}
 	delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
 	uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
-	delay.setupWorkingState(delayWorkingState, timePerTickInverse, !voices_.empty());
+	delay.setupWorkingState(delayWorkingState, timePerTickInverse, isSounding()); // DeluQ patch 0019
 	delayWorkingState.analog_saturation = 8;
 
 	// Render each voice into the per-instance Sound buffer (+4 guard lanes)
-	bool voice_rendered_in_stereo = renderingVoicesInStereo(modelStackWithSoundFlags);
+	bool voice_rendered_in_stereo =
+	    renderingVoicesInStereo(modelStackWithSoundFlags) || hosted_; // DeluQ patch 0019: a hosted engine renders stereo
 
 	q31_t* sound_memory = deluge::vst::getActiveContext().soundMemory;
 	memset(sound_memory, 0, sizeof(deluge::vst::getActiveContext().soundMemory));
 
 	std::span sound_mono{sound_memory, output.size()};
 	std::span sound_stereo{(StereoSample*)sound_memory, output.size()};
+
+	if (hosted_) { // DeluQ patches 0019 and 0020: the hosted engine's block, where the voices' sum goes
+		applyHostedControls(hosted_, paramManager);
+		hosted_.renderAdd(sound_memory, output.size());
+	}
 
 	if (!voices_.empty()) {
 
@@ -2605,7 +2656,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 
 	processSRRAndBitcrushing(sound_stereo, &postFXVolume, paramManager);
 	processFX(sound_stereo, modFXType_, modFXRate, modFXDepth, delayWorkingState, &postFXVolume, paramManager,
-	          !voices_.empty(), reverbSendAmount >> 1);
+	          isSounding(), reverbSendAmount >> 1); // DeluQ patch 0019
 	processStutter(sound_stereo, paramManager);
 
 	processReverbSendAndVolume(sound_stereo, reverbBuffer, postFXVolume, postReverbVolume, reverbSendAmount, 0, true);
@@ -3050,6 +3101,9 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
 
 	SynthMode oldSynthMode = synthMode;
 	synthMode = value;
+	if (value != SynthMode::FM) { // DeluQ patch 0019: a hosted engine plays in the FM mode only
+		hosted_.set(hosted::Kind::NONE);
+	}
 
 	// Change mod knob functions over. Switching *to* FM...
 	if (synthMode == SynthMode::FM && oldSynthMode != SynthMode::FM) {
@@ -3208,7 +3262,7 @@ bool Sound::anyNoteIsOn() {
 		return (getArp()->hasAnyInputNotesActive());
 	}
 
-	return !voices_.empty();
+	return isSounding(); // DeluQ patch 0019
 }
 
 bool Sound::hasFilters() {
@@ -3791,6 +3845,12 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_PORTAMENTO, readAutomationUpToPos);
 		reader.exitTag("portamento");
 	}
+	// DeluQ patch 0020: a preset's hosted controls, hostedControl1 to 8
+	else if (int32_t const hostedControl = hosted::control::indexOfFileName(tagName); hostedControl >= 0) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_HOSTED_1 + hostedControl,
+		                           readAutomationUpToPos);
+		reader.exitTag(hosted::control::kFileNames[hostedControl]);
+	}
 	else if (!strcmp(tagName, "compressorShape")) {
 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SIDECHAIN_SHAPE,
 		                           readAutomationUpToPos);
@@ -4073,6 +4133,13 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
 	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
 
 	unpatchedParams->writeParamAsAttribute(writer, "portamento", params::UNPATCHED_PORTAMENTO, writeAutomation);
+	for (int32_t control = 0; control < hosted::Engine::kControls; control++) { // DeluQ patch 0020
+		AutoParam& param = unpatchedParams->params[params::UNPATCHED_HOSTED_1 + control];
+		if (!hosted::Slot::isUnset(param.getCurrentValue(), param.isAutomated())) {
+			unpatchedParams->writeParamAsAttribute(writer, hosted::control::kFileNames[control],
+			                                       params::UNPATCHED_HOSTED_1 + control, writeAutomation);
+		}
+	}
 	unpatchedParams->writeParamAsAttribute(writer, "compressorShape", params::UNPATCHED_SIDECHAIN_SHAPE,
 	                                       writeAutomation);
 
@@ -4187,6 +4254,19 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 	}
 
 	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
+	if (hosted_.saved()) { // DeluQ patch 0019
+		char hostedScratch[hosted::Slot::kMaxRecordText];
+		writer.writeAttribute("hostedEngine", hosted_.savedName());
+		if (char const* hostedRecord = hosted_.savedRecord(hostedScratch)) {
+			writer.writeAttribute("hostedRecord", hostedRecord);
+		}
+		if (hosted_.savedSoundRevision() >= 0) {
+			writer.writeAttribute("hostedSoundRevision", hosted_.savedSoundRevision());
+		}
+		if (hosted_.savedVoices() >= 0) {
+			writer.writeAttribute("hostedVoices", hosted_.savedVoices());
+		}
+	}
 
 	if (transpose != 0) {
 		writer.writeAttribute("transpose", transpose);
@@ -4953,6 +5033,9 @@ void Sound::killAllVoices() {
 		voice->setAsUnassigned(nullptr);
 	}
 	voices_.clear();
+	if (hosted_) { // DeluQ patch 0019
+		hosted_->allSoundOff();
+	}
 }
 
 const Sound::ActiveVoice& Sound::getLowestPriorityVoice() const {

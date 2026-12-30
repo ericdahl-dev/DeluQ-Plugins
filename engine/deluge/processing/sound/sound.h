@@ -19,6 +19,7 @@
 
 #include "definitions_cxx.hpp"
 #include "host_shim/model_stack_storage.h"
+#include "hosted/hosted_slot.h" // DeluQ patch 0019
 #include "model/mod_controllable/mod_controllable_audio.h"
 #include "model/sample/sample_recorder.h"
 #include "model/voiced.h"
@@ -305,6 +306,13 @@ public:
 
 	/// @brief Does this sound have any active voices?
 	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
+
+	/// DeluQ patch 0019: is anything sounding, a voice or a hosted engine's note or tail?
+	[[nodiscard]] bool isSounding() const { return !voices_.empty() || hosted_.sounding(); }
+
+	/// DeluQ patch 0019: the hosted engine (engine/hosted), which plays this sound's notes in place of Voices; empty for the Deluge's
+	/// own synths. A sound with one is in the FM mode.
+	hosted::Slot hosted_;
 
 	/// @brief Get the number of active voices
 	[[nodiscard]] size_t numActiveVoices() const { return voices_.size(); }

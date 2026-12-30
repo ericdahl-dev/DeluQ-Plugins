@@ -35,8 +35,12 @@ target_include_directories(deluge_core PUBLIC
     ${simde_SOURCE_DIR}
 )
 
+add_subdirectory(hosted)
+set_target_properties(Fm18pEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 target_link_libraries(deluge_core
     PUBLIC
+        Fm18pEngine
         argon
         etl::etl
         Microsoft.GSL::GSL
