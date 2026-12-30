@@ -124,7 +124,8 @@ int main(int argc, char** argv) {
 		track.write((char const*)out.data(), (std::streamsize)out.size_bytes());
 		send.write((char const*)ctx->reverbMemory.data(), (std::streamsize)(w.frames * 4));
 		std::fill(out.begin(), out.end(), StereoSample{0, 0});
-		ctx->reverb.setPanLevels(1 << 30, 1 << 30);
+		// As DeluQ gives the return, with no ducking; the plugin itself gives it twice that (SynthProcessor.cpp).
+		ctx->reverb.setPanLevels(1 << 29, 1 << 29);
 		ctx->reverb.process(std::span<int32_t>(ctx->reverbMemory.data(), w.frames), out);
 		ret.write((char const*)out.data(), (std::streamsize)out.size_bytes());
 		ctx->audioSampleTimer += (uint32_t)w.frames;
