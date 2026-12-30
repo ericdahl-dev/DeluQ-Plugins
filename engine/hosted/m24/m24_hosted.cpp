@@ -5,6 +5,7 @@
 #include "../control_text.h"
 #include "m24/models/resources.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
