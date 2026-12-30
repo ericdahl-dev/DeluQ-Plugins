@@ -1,0 +1,120 @@
+# A tag such as v0.1.0 on main builds the Mac plugins, signs them with the Developer ID certificate, has Apple notarize them and
+# attaches the zip to a draft pre-release. Started by hand (Actions, release, Run workflow, on main) it does the same but only keeps
+# the zip with the run. Without the signing secrets it stops: nothing unsigned goes out from here.
+# Secrets: MAC_DEVID_CERT_P12_BASE64, MAC_DEVID_CERT_PASSWORD, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8. Pull requests never run this.
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    if: github.repository == 'ericdahl-dev/DeluQ-Plugins'
+    runs-on: macos-15
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Only from main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::This commit isn't on main."; exit 1; }
+      - name: The signing secrets are there
+        env:
+          HAVE: ${{ secrets.MAC_DEVID_CERT_P12_BASE64 != '' && secrets.MAC_DEVID_CERT_PASSWORD != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' }}
+        run: |
+          [ "$HAVE" = true ] || { echo "::error::A signing secret is missing; the list is at the top of release.yml."; exit 1; }
+      - name: Build and test
+        run: |
+          which ninja || brew install ninja
+          cmake --preset macos-release
+          cmake --build --preset macos-release
+          ctest --preset macos-release
+          build/macos-release/tests/trial_gate
+          tests/sounds/check.sh build/macos-release
+      - name: Collect the plugins
+        run: |
+          mkdir out
+          find build/macos-release/plugins -name '*.vst3' -type d -prune -exec cp -R {} out/ \;
+          test "$(ls -d out/*.vst3 | wc -l)" -eq 2
+      - name: Put the certificate in a keychain of its own
+        env:
+          MAC_DEVID_CERT_P12_BASE64: ${{ secrets.MAC_DEVID_CERT_P12_BASE64 }}
+          MAC_DEVID_CERT_PASSWORD: ${{ secrets.MAC_DEVID_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          password="$(uuidgen)"
+          printf '%s' "$MAC_DEVID_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/devid.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/devid.p12" -k "$keychain" -P "$MAC_DEVID_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/devid.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          # The keychains there are, each an argument of its own
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
+          [ -n "$identity" ] || { echo "::error::The certificate isn't a Developer ID Application one."; exit 1; }
+          echo "IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Sign
+        run: |
+          for p in out/*.vst3; do
+            codesign --force --options runtime --timestamp --sign "$IDENTITY" "$p"
+            codesign --verify --deep --strict --verbose=2 "$p"
+          done
+      - name: Notarize
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/asc.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          trap 'rm -f "$key"' EXIT
+          ditto -c -k out "$RUNNER_TEMP/submit.zip"
+          # A refusal can end with an error too; the status below says which, with Apple's log
+          xcrun notarytool submit "$RUNNER_TEMP/submit.zip" --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" \
+            --wait --timeout 45m --output-format json | tee "$RUNNER_TEMP/notary.json" || true
+          status=$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json" || true)
+          if [ "$status" != Accepted ]; then
+            id=$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json" || true)
+            [ -z "$id" ] || xcrun notarytool log "$id" --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" || true
+            echo "::error::Notarization: ${status:-no answer}"
+            exit 1
+          fi
+          for p in out/*.vst3; do
+            xcrun stapler staple "$p"
+            xcrun stapler validate "$p"
+          done
+      - name: Pack
+        run: |
+          cp -R tests/sounds/presets out/Presets
+          cp docs/install-mac.md LICENSE NOTICE.md out/
+          name=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo "${GITHUB_SHA::8}")
+          ditto -c -k out "deluq-plugins-mac-$name.zip"
+          shasum -a 256 deluq-plugins-mac-*.zip | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deluq-plugins-mac-signed
+          path: |
+            deluq-plugins-mac-*.zip
+            SHA256SUMS
+      - name: Draft pre-release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --title "$GITHUB_REF_NAME" \
+            --notes "For Macs with Apple silicon, macOS 12 or later. Early work: names, parameters and saved state will change." \
+            deluq-plugins-mac-*.zip SHA256SUMS
+      - name: Take the keychain away
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/sign.keychain-db" 2>/dev/null || true
