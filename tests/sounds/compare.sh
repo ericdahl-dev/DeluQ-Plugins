@@ -33,7 +33,7 @@ for rate in 44100 48000 88200 96000; do
 	echo "$rate Hz: $(latency "$out/before.raw") before, $(latency "$out/after.raw") after"
 	[ "$(latency "$out/before.raw")" = "$(latency "$out/after.raw")" ] || failed=1
 	for name in 'T17 SOUNDTRACK' 'A02 ACID' 'A01 FAT BASS' 'D02 SNARE' 'R01 KICK' 'M10 SOFT KEYS'; do
-		sed -e 's|<defaultParams|<arpeggiator mode="up" syncLevel="7" numOctaves="2" />\n\t&\n\t\tarpeggiatorGate="0x00000000"|' \
+		sed -e 's|<defaultParams|<arpeggiator arpMode="arp" noteMode="up" syncLevel="7" numOctaves="2" />\n\t&\n\t\tarpeggiatorGate="0x00000000"|' \
 			"$presets/$name.XML" >"$out/arp.XML"
 		grep -q arpeggiatorGate "$out/arp.XML"
 		play "$before" $rate 5 "$presets/$name.XML" "$out/plain.raw"
