@@ -1,5 +1,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "host_shim/memory_shim.h"
 #include "plugins/deluge_fx/FxProcessor.h"
@@ -954,4 +955,33 @@ TEST_CASE("FxProcessingTest: the reverb is as loud against the dry sound as on a
 	// Measured on an audio track in a whole song rendered by the firmware's engine
 	CHECK(reverbOverDryDb(0) == Catch::Approx(-0.46).margin(0.5));  // Freeverb
 	CHECK(reverbOverDryDb(1) == Catch::Approx(-10.75).margin(0.5)); // Mutable
+}
+
+TEST_CASE("FxProcessingTest: a knob turned right after a preset was chosen keeps its place", "[ws5][fx][state]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	deluge::vst::FxProcessor plugin;
+	plugin.prepareToPlay(44100.0, 512);
+	juce::AudioBuffer<float> audio(2, 512);
+	juce::MidiBuffer midi;
+	audio.clear();
+	plugin.processBlock(audio, midi);
+	plugin.getApvts().getParameter("lpf_res")->setValueNotifyingHost(0.4f); // the settings before
+	plugin.processBlock(audio, midi);
+	plugin.resetToNeutral();
+	if (GENERATE(false, true)) {
+		plugin.processBlock(audio, midi); // the audio thread has taken it, the host hasn't heard yet
+	}
+	plugin.getApvts().getParameter("dry_wet")->setValueNotifyingHost(0.25f);
+
+	juce::MemoryBlock project;
+	plugin.getStateInformation(project);
+	deluge::vst::FxProcessor reopened;
+	reopened.setStateInformation(project.getData(), static_cast<int>(project.getSize()));
+	plugin.flushPendingPresetForTesting();
+	plugin.processBlock(audio, midi);
+	for (auto* p : {&plugin, &reopened}) {
+		CHECK(p->getApvts().getParameter("dry_wet")->getValue() == Catch::Approx(0.25f).margin(0.001));
+		CHECK(p->getApvts().getParameter("lpf_res")->getValue() == Catch::Approx(0.0f).margin(0.001));
+	}
+	plugin.releaseResources();
 }

@@ -3,6 +3,7 @@
 #include "deluq_test_tools.h"
 #include "host_shim/vst_state_envelope.h"
 #include <atomic>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <future>
 #include <map>
@@ -392,4 +393,86 @@ TEST_CASE("DeluQ knobs: the host is told when the value it has differs, though i
 	automate(plugin, 0, .8f);
 	load(plugin, stateOf("DRUM", "D02 SNARE"));
 	CHECK(isTold());
+}
+
+// ---- 1, 9 and their kin, cured in the shared code: that they are for DeluQ as well, with its fade and its knobs
+
+TEST_CASE("DeluQ: a save before the audio thread has the next preset is that preset whole, with a knob turned on it", "[deluq][saved][review]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	std::ifstream in(std::string(DELUGE_VST_FIXTURES_DIR) + "/deluq_saved_drum.xml", std::ios::binary); // a filter and a delay of its own
+	std::string const before{std::istreambuf_iterator<char>(in), {}};
+	int const acid = presetNamed("303", "A02 ACID");
+	SynthProcessor other;
+	other.deluq().model.choosePreset(acid);
+	turn(other, 0, .25f);
+	auto const wanted = other.exportDelugeXmlPreset();
+
+	SynthProcessor plugin;
+	load(plugin, before);
+	plugin.prepareToPlay(44100.0, 128);
+	Played audio;
+	juce::MidiBuffer midi;
+	SECTION("the host's audio stands still") {
+		plugin.deluq().model.choosePreset(acid);
+		turn(plugin, 0, .25f);
+	}
+	SECTION("the last sound still fades") {
+		midi.addEvent(on(60), 0);
+		run(plugin, audio, midi, 1280, 128);
+		REQUIRE(audio.loudest() > 0.001f);
+		plugin.deluq().model.choosePreset(acid);
+		turn(plugin, 0, .25f);
+		audio.block(plugin, midi, 128);
+	}
+	SECTION("the audio thread has it, and the message thread has not looked since") {
+		plugin.deluq().model.choosePreset(acid);
+		turn(plugin, 0, .25f);
+		run(plugin, audio, midi, 4096, 128);
+	}
+	CHECK(plugin.exportDelugeXmlPreset() == wanted);
+	CHECK(plugin.deluq().model.name() == "A02 ACID");
+	plugin.releaseResources();
+	CHECK(plugin.exportDelugeXmlPreset() == wanted);
+}
+
+TEST_CASE("DeluQ: the pedal held through a change of sound holds the next one's notes, and lets go of them", "[deluq][audio][review]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	bool const byUnknown = GENERATE(false, true), playing = GENERATE(false, true), upInFade = GENERATE(false, true);
+	INFO((byUnknown ? "by way of a sound that can't be played, " : "") << (playing ? "while one plays" : "in silence") << (upInFade ? ", up in the fade" : ""));
+	SynthProcessor plugin;
+	auto& model = plugin.deluq().model;
+	model.choosePreset(presetNamed("M24", "M13 TWO SINES"));
+	plugin.prepareToPlay(44100.0, 64);
+	Played audio;
+	juce::MidiBuffer midi;
+	auto const pedal = [&](bool down) { midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, down ? 127 : 0), 0); };
+	if (byUnknown) {
+		load(plugin, unknown(stateOf("DRUM", "D02 SNARE")));
+	}
+	pedal(true);
+	if (playing) {
+		midi.addEvent(on(45), 1);
+	}
+	run(plugin, audio, midi, 8192, 64);
+	model.choosePreset(presetNamed("M24", "M11 PIPES"));
+	if (upInFade) {
+		pedal(false);
+	}
+	audio.block(plugin, midi, 64);
+	run(plugin, audio, midi, 1024, 64);
+	midi.addEvent(on(60), 0);
+	run(plugin, audio, midi, 4096, 64);
+	midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+	run(plugin, audio, midi, 4 * 44100, 64);
+	float const held = audio.loudest(audio.audio.size() - 8820);
+	if (upInFade) {
+		CHECK(held < 0.0001f);
+	}
+	else {
+		CHECK(held > 0.005f);
+		pedal(false);
+		run(plugin, audio, midi, 4 * 44100, 64);
+		CHECK(audio.loudest(audio.audio.size() - 8820) < 0.0001f);
+	}
+	plugin.releaseResources();
 }

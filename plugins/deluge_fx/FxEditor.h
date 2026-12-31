@@ -66,7 +66,6 @@ private:
 	std::unique_ptr<FxRackView> rackView_;
 
 	std::unique_ptr<juce::FileChooser> fileChooser_;
-	uint64_t lastObservedPresetGen_{0};
 	juce::String transientSevenSegText_;
 	juce::String readoutName_{"HOST BPM"}; // what the left display shows, printed under it
 	int transientCountdownTicks_{0};

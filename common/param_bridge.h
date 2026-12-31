@@ -64,6 +64,24 @@ struct ParamDescriptorMeta {
 	return static_cast<float>(std::clamp(norm, -1.0, 1.0));
 }
 
+/// The host's parameter values when a preset was loaded. One that differs since then was moved by the player or by
+/// automation, and wins over the preset when the preset's values reach the host.
+class EditsSinceLoad {
+public:
+	void resize(std::size_t count) { valuesAtLoad_ = std::vector<std::atomic<float>>(count); }
+	/// Takes the value at load, or the one the preset itself has written since
+	void setBaseline(std::size_t i, float value) noexcept { valuesAtLoad_[i].store(value, std::memory_order_relaxed); }
+	void start() noexcept { started_.store(true, std::memory_order_release); }
+	[[nodiscard]] bool contains(std::size_t i, float valueNow) const noexcept {
+		return started_.load(std::memory_order_acquire)
+		       && valueNow != valuesAtLoad_[i].load(std::memory_order_relaxed);
+	}
+
+private:
+	std::vector<std::atomic<float>> valuesAtLoad_;
+	std::atomic<bool> started_{false};
+};
+
 // ----------------------------------------------------------------------------
 // SynthParamBridge
 // ----------------------------------------------------------------------------
@@ -111,13 +129,47 @@ public:
 
 	/// For single-threaded temporary export bridges: establishes baseline from `snapshotFromEngine` and
 	/// compares live APVTS values directly against `pendingPresetValue` without mutating host parameters.
-	void markSyncedForExport() noexcept {
+	/// While the host's parameters are behind a loaded preset, pass the live bridge: only what was edited since then counts.
+	void markSyncedForExport(const SynthParamBridge* behind = nullptr) noexcept {
 		for (std::size_t i = 0; i < params_.size(); ++i) {
-			params_[i].lastApplied = pendingPresetValues_[i].load(std::memory_order_relaxed);
+			auto& bp = params_[i];
+			const bool isStale = behind != nullptr && bp.rawValue != nullptr && !behind->isEditedSinceLoad(i);
+			bp.lastApplied = isStale ? bp.rawValue->load(std::memory_order_relaxed)
+			                         : pendingPresetValues_[i].load(std::memory_order_relaxed);
 		}
 		const uint64_t g = presetGeneration_.load(std::memory_order_acquire);
 		syncedGeneration_.store(g, std::memory_order_release);
 		audioAcknowledgedGen_ = g;
+	}
+
+	/// Call when a preset is loaded, before the audio thread can take it.
+	void startEditsSinceLoad() noexcept {
+		for (std::size_t i = 0; i < params_.size(); ++i) {
+			if (params_[i].rawValue != nullptr) {
+				editsSinceLoad_.setBaseline(i, params_[i].rawValue->load(std::memory_order_relaxed));
+			}
+		}
+		editsSinceLoad_.start();
+	}
+	[[nodiscard]] bool isEditedSinceLoad(std::size_t i) const noexcept {
+		return params_[i].rawValue != nullptr
+		       && editsSinceLoad_.contains(i, params_[i].rawValue->load(std::memory_order_relaxed));
+	}
+	[[nodiscard]] bool isEditedSinceLoad(std::string_view id) const noexcept {
+		for (std::size_t i = 0; i < params_.size(); ++i) {
+			if (params_[i].id == id) {
+				return isEditedSinceLoad(i);
+			}
+		}
+		return false;
+	}
+	[[nodiscard]] bool hasEditsSinceLoad() const noexcept {
+		for (std::size_t i = 0; i < params_.size(); ++i) {
+			if (isEditedSinceLoad(i)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	[[nodiscard]] bool isSyncingFromPreset() const noexcept {
@@ -151,6 +203,7 @@ private:
 
 	std::vector<BoundParam> params_;
 	std::vector<std::atomic<float>> pendingPresetValues_;
+	EditsSinceLoad editsSinceLoad_;
 	std::atomic<bool> isSyncingFromPreset_{false};
 	// Packed mode-filter sync state: bit 31 = pending, bits [16..30] = seq, bits [8..15] = hpfIdx, bits [0..7] = lpfIdx.
 	// Written by audio thread in applyDirtyParamsToEngine() and consumed atomically by message thread without
@@ -200,13 +253,47 @@ public:
 
 	void syncSnapshotToApvtsOnMessageThread(juce::AudioProcessorValueTreeState& apvts);
 
-	void markSyncedForExport() noexcept {
+	/// While the host's parameters are behind a loaded preset, pass the live bridge: only what was edited since then counts.
+	void markSyncedForExport(const FxParamBridge* behind = nullptr) noexcept {
 		for (std::size_t i = 0; i < params_.size(); ++i) {
-			params_[i].lastApplied = pendingPresetValues_[i].load(std::memory_order_relaxed);
+			auto& bp = params_[i];
+			const bool isStale = behind != nullptr && bp.rawValue != nullptr && !behind->isEditedSinceLoad(i);
+			bp.lastApplied = isStale ? bp.rawValue->load(std::memory_order_relaxed)
+			                         : pendingPresetValues_[i].load(std::memory_order_relaxed);
 		}
 		const uint64_t g = presetGeneration_.load(std::memory_order_acquire);
 		syncedGeneration_.store(g, std::memory_order_release);
 		audioAcknowledgedGen_ = g;
+	}
+
+	/// Call when a preset is loaded, before the audio thread can take it.
+	void startEditsSinceLoad() noexcept {
+		for (std::size_t i = 0; i < params_.size(); ++i) {
+			if (params_[i].rawValue != nullptr) {
+				editsSinceLoad_.setBaseline(i, params_[i].rawValue->load(std::memory_order_relaxed));
+			}
+		}
+		editsSinceLoad_.start();
+	}
+	[[nodiscard]] bool isEditedSinceLoad(std::size_t i) const noexcept {
+		return params_[i].rawValue != nullptr
+		       && editsSinceLoad_.contains(i, params_[i].rawValue->load(std::memory_order_relaxed));
+	}
+	[[nodiscard]] bool isEditedSinceLoad(std::string_view id) const noexcept {
+		for (std::size_t i = 0; i < params_.size(); ++i) {
+			if (params_[i].id == id) {
+				return isEditedSinceLoad(i);
+			}
+		}
+		return false;
+	}
+	[[nodiscard]] bool hasEditsSinceLoad() const noexcept {
+		for (std::size_t i = 0; i < params_.size(); ++i) {
+			if (isEditedSinceLoad(i)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	[[nodiscard]] bool isSyncingFromPreset() const noexcept {
@@ -231,6 +318,7 @@ private:
 
 	std::vector<BoundParam> params_;
 	std::vector<std::atomic<float>> pendingPresetValues_;
+	EditsSinceLoad editsSinceLoad_;
 	std::atomic<bool> isSyncingFromPreset_{false};
 	std::atomic<uint64_t> presetGeneration_{0};
 	std::atomic<uint64_t> syncedGeneration_{0};

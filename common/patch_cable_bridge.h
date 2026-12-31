@@ -111,8 +111,10 @@ private:
 
 	// Triple-buffer slots (wait-free single writer, mutex-serialized non-RT readers)
 	std::array<PatchCableSnapshot, 3> snapshots_{};
+	// The slot and whether it's unread change together, or a reader could go back to an older snapshot
+	static constexpr uint8_t kSlotMask = 0x3u;
+	static constexpr uint8_t kNewSnapshot = 0x4u;
 	mutable std::atomic<uint8_t> readySlot_{0};
-	mutable std::atomic<bool> hasNewSnapshot_{false};
 	uint8_t writerSlot_{1};
 	mutable uint8_t readerSlot_{2};
 	mutable std::mutex readerMutex_;

@@ -109,14 +109,13 @@ void PatchCableBridge::publishSnapshot(const ParamManagerForTimeline& pm, uint64
 
 void PatchCableBridge::publishRawSnapshot(const PatchCableSnapshot& snap) noexcept {
 	snapshots_[writerSlot_] = snap;
-	writerSlot_ = readySlot_.exchange(writerSlot_, std::memory_order_acq_rel);
-	hasNewSnapshot_.store(true, std::memory_order_release);
+	writerSlot_ = readySlot_.exchange(writerSlot_ | kNewSnapshot, std::memory_order_acq_rel) & kSlotMask;
 }
 
 PatchCableSnapshot PatchCableBridge::readSnapshot() const {
 	std::lock_guard<std::mutex> lock(readerMutex_);
-	if (hasNewSnapshot_.exchange(false, std::memory_order_acq_rel)) {
-		readerSlot_ = readySlot_.exchange(readerSlot_, std::memory_order_acq_rel);
+	if ((readySlot_.load(std::memory_order_relaxed) & kNewSnapshot) != 0u) {
+		readerSlot_ = readySlot_.exchange(readerSlot_, std::memory_order_acq_rel) & kSlotMask;
 	}
 	return snapshots_[readerSlot_];
 }

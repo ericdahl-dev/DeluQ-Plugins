@@ -28,7 +28,9 @@ class BlockResampler {
 public:
 	static constexpr double kInternalSampleRate = 44100.0;
 	static constexpr int kInternalBlockSize = 64;
+	/// How many events a block may hold, and the room past that for events that end notes (see hasRoomFor())
 	static constexpr int kMaxMidiEvents = 512;
+	static constexpr int kMidiQueueCapacity = 4096;
 
 	enum class Mode : uint8_t {
 		SynthOutputOnly,
@@ -42,6 +44,17 @@ public:
 		uint8_t data2{0};
 		uint8_t channel{0};
 	};
+
+	/// Whether `event` still fits a list of `queued` events. What ends a note (note-off, pedal up, all sound or notes
+	/// off) fits long after everything else is dropped, so that no amount of MIDI leaves a note hanging.
+	[[nodiscard]] static constexpr bool hasRoomFor(const TimedMidiEvent& event, std::size_t queued) noexcept {
+		const uint8_t type = event.status & 0xF0u;
+		const bool endsNotes = type == 0x80u || (type == 0x90u && event.data2 == 0)
+		                       || (type == 0xB0u
+		                           && ((event.data1 == 64u && event.data2 < 64u) || event.data1 == 120u
+		                               || event.data1 == 123u));
+		return queued < static_cast<std::size_t>(endsNotes ? kMidiQueueCapacity : kMaxMidiEvents);
+	}
 
 	/// Callback invoked once per 64-sample internal 44.1 kHz chunk.
 	/// - `inAudio`: 64 stereo samples at 44.1 kHz (zeroed in SynthOutputOnly mode)

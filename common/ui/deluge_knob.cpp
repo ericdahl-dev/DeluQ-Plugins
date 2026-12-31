@@ -28,13 +28,16 @@ DelugeKnob::~DelugeKnob() {
 	clearBinding();
 }
 
+void endActiveSliderGesture(juce::Slider& slider) noexcept {
+	slider.mouseUp(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),
+	                                slider.getLocalBounds().getCentre().toFloat(), juce::ModifierKeys(), 0.0f, 0.0f,
+	                                0.0f, 0.0f, 0.0f, &slider, &slider, juce::Time::getCurrentTime(),
+	                                juce::Point<float>(), juce::Time::getCurrentTime(), 1, false));
+}
+
 void DelugeKnob::endActiveSliderGesture() noexcept {
 	if (slider_.isMouseButtonDown()) {
-		slider_.mouseUp(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),
-		                                 slider_.getLocalPoint(this, juce::Point<float>()),
-		                                 juce::ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-		                                 &slider_, &slider_, juce::Time::getCurrentTime(),
-		                                 juce::Point<float>(), juce::Time::getCurrentTime(), 1, false));
+		ui::endActiveSliderGesture(slider_);
 	}
 }
 

@@ -50,6 +50,17 @@ TEST_CASE("PresetHandoff: applies the newest preset once and destroys it only on
 	REQUIRE_FALSE(handoff.hasRetired());
 }
 
+// The processors stop polling, and saves trust the knobs, once nothing is pending. A preset that is being applied counts.
+TEST_CASE("PresetHandoff: a preset is pending until it has been applied", "[preset_handoff]") {
+	std::atomic<int> alive{0};
+	Handoff handoff;
+	handoff.publish(std::make_unique<FakePreset>(1, alive));
+	bool pendingMeanwhile = false;
+	REQUIRE(handoff.applyPending([&](FakePreset&) { pendingMeanwhile = handoff.hasPending(); }));
+	CHECK(pendingMeanwhile);
+	CHECK_FALSE(handoff.hasPending());
+}
+
 TEST_CASE("PresetHandoff: destruction frees waiting and retired presets", "[preset_handoff]") {
 	std::atomic<int> alive{0};
 	{

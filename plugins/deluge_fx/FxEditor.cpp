@@ -75,7 +75,6 @@ FxEditor::FxEditor(FxProcessor& proc) : AudioProcessorEditor(proc), processor_(p
 	};
 	addAndMakeVisible(*rackView_);
 
-	lastObservedPresetGen_ = processor_.getParamBridge().presetGeneration();
 	if (processor_.getParamBridge().isSyncingFromPreset()) {
 		processor_.getParamBridge().syncSnapshotToApvtsOnMessageThread(processor_.getApvts());
 	}
@@ -312,9 +311,7 @@ void FxEditor::setReadoutName(const juce::String& name) {
 
 void FxEditor::timerCallback() {
 	processor_.drainRetiredSnapshotsForUi();
-	const uint64_t gen = processor_.getParamBridge().presetGeneration();
-	if (gen != lastObservedPresetGen_ || processor_.getParamBridge().isSyncingFromPreset()) {
-		lastObservedPresetGen_ = gen;
+	if (processor_.getParamBridge().isSyncingFromPreset()) {
 		processor_.getParamBridge().syncSnapshotToApvtsOnMessageThread(processor_.getApvts());
 	}
 

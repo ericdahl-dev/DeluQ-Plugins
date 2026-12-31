@@ -20,6 +20,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -254,6 +255,7 @@ private:
 	bool hasLocalPatchCableEdits_{false};
 	PatchCableSnapshot cachedBaseCableSnap_{};
 	std::vector<ModCommand> pendingModShadow_;
+	std::optional<ModCommand> heldModCommand_; // audio thread: made for a preset that hasn't been taken yet
 
 	// DX7 inspection & edit state (per source 0..1)
 	struct Dx7ShadowEdit {

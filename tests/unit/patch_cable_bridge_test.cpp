@@ -707,3 +707,27 @@ TEST_CASE("PatchCableBridgeTest: cable edit made against a pending preset surviv
 		REQUIRE(amount == 420000000);
 	}
 }
+
+TEST_CASE("PatchCableBridgeTest: a reader never goes back to an older snapshot", "[ws3][mod_matrix]") {
+	deluge::vst::PatchCableBridge bridge;
+	std::atomic<bool> stop{false};
+	std::thread audio([&] {
+		deluge::vst::PatchCableSnapshot snap;
+		while (!stop) {
+			++snap.appliedCommandSeq;
+			bridge.publishRawSnapshot(snap);
+		}
+	});
+	int wentBack = 0;
+	uint64_t newest = 0;
+	const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+	while (std::chrono::steady_clock::now() < end) {
+		const uint64_t seq = bridge.readSnapshot().appliedCommandSeq;
+		wentBack += seq < newest ? 1 : 0;
+		newest = std::max(newest, seq);
+	}
+	stop = true;
+	audio.join();
+	CHECK(newest > 0);
+	CHECK(wentBack == 0);
+}

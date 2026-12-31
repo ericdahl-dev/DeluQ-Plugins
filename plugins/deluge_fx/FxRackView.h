@@ -46,6 +46,7 @@ public:
 	void setResetArmed(bool armed);
 	[[nodiscard]] juce::TextButton& getResetButton() noexcept { return resetButton_; }
 	[[nodiscard]] juce::Slider& getInputTrimSlider() noexcept { return inputTrim_.slider; }
+	[[nodiscard]] juce::Slider& getOutputTrimSlider() noexcept { return outputTrim_.slider; }
 	[[nodiscard]] ui::RgbPadButton& getStutterHoldPad() noexcept { return stutterHoldPad_; }
 	[[nodiscard]] ui::DelugeKnob& getLpfFreqKnob() noexcept { return lpfFreqKnob_; }
 
@@ -95,6 +96,7 @@ private:
 	struct MasterSlider {
 		juce::Slider slider{juce::Slider::LinearBar, juce::Slider::TextBoxLeft};
 		std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+		bool dragActive{false}; // the host has a change gesture open
 	};
 	MasterSlider inputTrim_;
 	MasterSlider outputTrim_;

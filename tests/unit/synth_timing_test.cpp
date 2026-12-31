@@ -114,6 +114,18 @@ TEST_CASE("SynthTimingTest: notes start on their own sample at every rate and bl
 	}
 }
 
+TEST_CASE("SynthTimingTest: resampled notes don't depend on where the blocks start", "[ws4][timing]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	const std::string xml = pluckXml("");
+	const std::vector<int> noteOns{105, 4311, 8517, 12723}; // the first is 96.47 at 44.1 kHz, or 91.875 + 4.594
+	for (double sampleRate : {48000.0, 96000.0}) {
+		INFO("sampleRate " << sampleRate);
+		const auto whole = renderNotes(xml, noteOns, 19200, 19200, sampleRate);
+		CHECK(onsets(renderNotes(xml, noteOns, 19200, 100, sampleRate)) == onsets(whole));
+		CHECK(onsets(renderNotes(xml, noteOns, 19200, 64, sampleRate)) == onsets(whole));
+	}
+}
+
 TEST_CASE("SynthTimingTest: a synced arpeggiator steps on the beat", "[ws4][timing]") {
 	juce::ScopedJuceInitialiser_GUI juceInit;
 	const std::string xml = pluckXml("<arpeggiator mode=\"up\" syncLevel=\"6\" numOctaves=\"1\"/>"); // 1/8 notes

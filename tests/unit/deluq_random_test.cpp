@@ -85,7 +85,7 @@ private:
 			midi.clear();
 			int const frames = dice_(4) == 0 ? 1 + dice_(frames_) : frames_; // a host may give less than it said
 			std::set<int> begun;
-			for (int i = dice_(2048) < frames * 2 ? dice_(8) : 0; i > 0; i--) { // as much in small blocks as in large ones
+			for (int i = dice_(3) == 0 ? dice_(8) : 0; i > 0; i--) { // in blocks of one sample that is more than there is room for
 				int const channel = dice_(8) == 0 ? dice_(16) : 0, note = 30 + dice_(60), at = dice_(frames);
 				switch (dice_(6)) {
 				case 0:
