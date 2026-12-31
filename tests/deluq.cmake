@@ -55,3 +55,29 @@ add_test(NAME "PluginId: DeluQ keeps its VST3 class ID"
     COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_deluq_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7131"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
 )
+
+# DeluQ Space (../plugins/deluq_space). deluge_fx is there to compare its reverb with
+add_executable(deluq_space_tests
+    unit/deluq_space_test.cpp
+    rt_safety/rt_global_new_trap.cpp
+    ../plugins/deluq_space/SpaceParameters.cpp
+    ../plugins/deluq_space/SpaceProcessor.cpp
+    ../plugins/deluq_space/SpaceSound.cpp
+    ../plugins/deluge_fx/FxEditor.cpp
+    ../plugins/deluge_fx/FxProcessor.cpp
+    ../plugins/deluge_fx/FxRackView.cpp
+)
+target_compile_definitions(deluq_space_tests PRIVATE JucePlugin_Name="DeluQ Space")
+# Both plugins make themselves by a function of this name; the tests call neither
+set_source_files_properties(../plugins/deluq_space/SpaceProcessor.cpp PROPERTIES COMPILE_DEFINITIONS createPluginFilter=createDeluqSpace)
+target_include_directories(deluq_space_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq_space)
+target_link_libraries(deluq_space_tests PRIVATE deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
+get_target_property(_space_bundle DeluqSpace_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+if(NOT (DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    catch_discover_tests(deluq_space_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
+    add_test(NAME "DeluQ Space reports its version to the host" COMMAND trial_host version "${_space_bundle}" "${PROJECT_VERSION}")
+endif()
+add_test(NAME "PluginId: DeluQ Space keeps its VST3 class ID"
+    COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_space_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7370"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
+)
