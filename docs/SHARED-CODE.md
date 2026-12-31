@@ -11,7 +11,7 @@ for DeluQ's hooks.
 2. It is taken over by a true merge (a merge commit), never squashed and never copied by hand. A squashed merge loses the common
    history, and the next one brings every conflict back.
 3. A fault in shared code is cured in the fork, with its test, and comes here by the next merge.
-4. What only DeluQ needs stays here: in `engine/hosted`, `plugins/deluq` and `tests/deluq.cmake`, and where that can't be, in a small
+4. What only DeluQ needs stays here: in `engine/hosted`, `plugins/deluq`, `plugins/deluq_space` and `tests/deluq.cmake`, and where that can't be, in a small
    hook that names DeluQ in the shared file.
 5. The engine stays at the firmware's `release/1.3`. Single corrections from later firmware are listed in `UPSTREAM_SYNC.md`.
 6. Plugin IDs, parameter numbers, saved state, the form of presets and the reported latency don't change in either repo without

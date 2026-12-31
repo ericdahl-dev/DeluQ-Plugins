@@ -52,6 +52,7 @@ jobs:
           mkdir out
           find build/macos-release/plugins -name '*.vst3' -type d -prune -exec cp -R {} out/ \;
           test -d out/DeluQ.vst3
+          test -d "out/DeluQ Space.vst3"
       - name: Put the certificate in a keychain of its own
         env:
           MAC_DEVID_CERT_P12_BASE64: ${{ secrets.MAC_DEVID_CERT_P12_BASE64 }}

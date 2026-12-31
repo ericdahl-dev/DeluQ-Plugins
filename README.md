@@ -1,6 +1,6 @@
 # DeluQ Plugins
 
-An instrument plugin (VST3), and later effects, with the sounds of [DeluQ](https://github.com/ericdahl-dev/DeluQ), so that a song
+An instrument plugin and an effect plugin (VST3) with the sounds of [DeluQ](https://github.com/ericdahl-dev/DeluQ), so that a song
 made on DeluQ can go on in a DAW with its notes and its sounds. DeluQ is the open source Deluge firmware's engine running
 headless on a small Linux board.
 
@@ -20,15 +20,35 @@ DAW. Names, parameters and saved state will change.
   text of a value says what it is ("CUTOFF 442 Hz"). The synths themselves are in `engine/hosted`, whose README has the rules for
   the eight under "Numbers for a host". Its window has a face for each synth; it is drawn without a screen by the tests, and
   `DELUQ_PICTURES=<folder>` with `deluq_plugin_tests "[window]"` writes a picture of each state.
+- **DeluQ Space**, the effect (`plugins/deluq_space`): the song's reverb and HAZE, DeluQ's texture effect, for return tracks. More
+  [below](#deluq-space).
 
 ## What is planned
 
 1. A build for Macs with Apple silicon that is known to work in a DAW, and a signed one.
 2. Full editing in the window, synth by synth. It has the eight knobs now.
-3. The song's reverb and HAZE as effects for return tracks.
+3. A window of its own for DeluQ Space, which shows a plain list of its values now.
 
 The Deluge's own synths aren't in DeluQ. For those there is [deluge-vst](https://github.com/wargoth/deluge-vst), which this
 installs beside.
+
+## DeluQ Space
+
+It goes on a return track, one for the reverb and one for HAZE: the first parameter, Effect, says which it is. Only what the effect
+gives back comes out, never what was sent. It has been tested by CI, not yet heard in a DAW.
+
+- **Levels:** a send of 0 dB in the DAW is a send of 50 on DeluQ. Between them a DeluQ send of x is 40 log10(x / 50) dB. The reverb adds
+  left and right and takes the 18.06 dB off that the engine does; HAZE is stereo and as loud as in the song.
+- **Reverb:** 1 CLASSIC, 2 PLATE and 3 DIGITAL are the three models in the order of the Deluge's menu. Room, Damping, Width, High-pass and Low-pass
+  are as in the song. The first model has no filters. The song's pan of the reverb and its ducking aren't in it: the return track's
+  own pan can do the first.
+- **HAZE:** GRANULAR and DELAY with the eight values each that DeluQ has, and Spread. They begin as in a new song. Echo Time and Loop follow the DAW's
+  tempo. Freeze holds the last second; it isn't saved with the set, as on DeluQ. A frozen echo always repeats the newest part: AT FREEZE's
+  steps back aren't in it.
+- **In a set** it holds a text with the song file's own `<reverb>` and `<deluqHaze>` elements in it, `<deluqSpace version="1" effect="0">`
+  around them. What makes a set can copy the two from the song. effect is 0 for the reverb and 1 for HAZE.
+- **IDs, which don't change:** manufacturer `Dluq`, plugin `Dlsp`, bundle `dev.ericdahl.deluq.space`, VST3 class
+  `ABCDEF019182FAEB446C7571446C7370`. (DeluQ: `Dluq`, `Dlq1`, `dev.ericdahl.deluq.plugin`, `ABCDEF019182FAEB446C7571446C7131`.) The parameters' numbers are in `SpaceParameters.cpp`. Tests hold them all.
 
 ## Build and test on Linux
 
