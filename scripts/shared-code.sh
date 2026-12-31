@@ -6,7 +6,7 @@ set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 
 # The commit of https://github.com/Skeyelab/deluge-vst that was merged last
-commit=0f2c7038e04c31d2b1f6f3fabd9ee91b86506074
+commit=15f4e275a1a93b81f912488dd5d2bcf4f5ac8202
 
 # The files with hooks for DeluQ. Every changed place in them names DeluQ or DELUQ.
 hooks='common/param_bridge.h

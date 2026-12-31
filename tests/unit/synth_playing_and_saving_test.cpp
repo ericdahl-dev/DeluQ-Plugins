@@ -2,11 +2,13 @@
 #include "plugins/deluge_synth/SynthProcessor.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <catch2/generators/catch_generators.hpp>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using deluge::vst::SynthProcessor;
@@ -293,4 +295,58 @@ TEST_CASE("SynthGoldenAndStateTest: filter modes that a synth mode changes reach
 	}
 	CHECK(lpfMode->getIndex() != before);
 	plugin.releaseResources();
+}
+
+TEST_CASE("SynthGoldenAndStateTest: Freeverb keeps the reverb filter settings it doesn't use", "[ws4][state][reverb]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	SynthProcessor plugin;
+	plugin.prepareToPlay(44100.0, 512);
+	juce::MidiBuffer midi;
+	plugin.getApvts().getParameter("reverb_model")->setValueNotifyingHost(0.0f);
+	plugin.getApvts().getParameter("reverb_hpf")->setValueNotifyingHost(0.3f);
+	plugin.getApvts().getParameter("reverb_lpf")->setValueNotifyingHost(0.6f);
+	(void)block(plugin, midi);
+	juce::MemoryBlock project;
+	plugin.getStateInformation(project);
+	SynthProcessor reopened;
+	reopened.setStateInformation(project.getData(), static_cast<int>(project.getSize()));
+	reopened.prepareToPlay(44100.0, 512);
+	(void)block(reopened, midi);
+	reopened.flushPendingPresetForTesting();
+	CHECK(reopened.getApvts().getParameter("reverb_hpf")->getValue() == Catch::Approx(0.3f).margin(0.001));
+	CHECK(reopened.getApvts().getParameter("reverb_lpf")->getValue() == Catch::Approx(0.6f).margin(0.001));
+	plugin.releaseResources();
+	reopened.releaseResources();
+}
+
+TEST_CASE("SynthGoldenAndStateTest: the reverb dips with the sound's sidechain", "[ws4][reverb][sidechain]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	// The quietest and the loudest block in the half second after a second note hits the sidechain
+	auto const dip = [](float duck) {
+		SynthProcessor plugin;
+		plugin.prepareToPlay(44100.0, 512);
+		plugin.getApvts().getParameter("reverb_amount")->setValueNotifyingHost(1.0f);
+		plugin.getApvts().getParameter("sidechain_duck")->setValueNotifyingHost(duck);
+		ParamDescriptor volume{};
+		volume.setToHaveParamOnly(deluge::modulation::params::GLOBAL_VOLUME_POST_REVERB_SEND);
+		REQUIRE(plugin.pushModCommand(PatchSource::SIDECHAIN, volume.data, 1 << 30)); // all the way down
+		juce::MidiBuffer midi;
+		midi.addEvent(juce::MidiMessage::noteOn(1, 48, juce::uint8(100)), 0);
+		(void)after(plugin, midi, 100);
+		midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(100)), 0);
+		float quietest = 1.0f;
+		float loudest = 0.0f;
+		for (int i = 0; i < 43; ++i) {
+			float const level = block(plugin, midi);
+			quietest = std::min(quietest, level);
+			loudest = std::max(loudest, level);
+		}
+		plugin.releaseResources();
+		return std::pair{quietest, loudest};
+	};
+	auto const [quietest, loudest] = dip(1.0f);
+	REQUIRE(loudest > 0.01f);
+	CHECK(quietest < 0.02f * loudest); // dry sound and reverb are both down
+	auto const [steady, top] = dip(0.0f);
+	CHECK(steady > 0.2f * top);
 }

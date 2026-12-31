@@ -1061,7 +1061,7 @@ void SynthParamBridge::snapshotFromEngine(const VstSound& sound, ParamManagerFor
                                             bool arpBypass, bool stutterTrigger) noexcept {
 	auto* patched = pm.getPatchedParamSet();
 	auto* unpatched = pm.getUnpatchedParamSet();
-	auto& mutableReverb = const_cast<deluge::dsp::Reverb&>(ctx.reverb);
+	auto& mutableReverb = const_cast<ReverbWithFilterMemory&>(ctx.reverb);
 	auto& mutableComp = const_cast<RMSFeedbackCompressor&>(sound.compressor);
 
 	for (std::size_t i = 0; i < params_.size(); ++i) {
@@ -2060,7 +2060,7 @@ void FxParamBridge::applyDirtyParamsToEngine(GlobalEffectable& fx, ParamManagerF
 void FxParamBridge::snapshotFromEngine(const GlobalEffectable& fx, ParamManagerForTimeline& pm,
                                          const EngineContext& ctx, const FxRuntimeSettings& runtime) noexcept {
 	auto* unpatched = pm.getUnpatchedParamSet();
-	auto& mutableReverb = const_cast<deluge::dsp::Reverb&>(ctx.reverb);
+	auto& mutableReverb = const_cast<ReverbWithFilterMemory&>(ctx.reverb);
 	auto& mutableComp = const_cast<RMSFeedbackCompressor&>(fx.compressor);
 
 	for (std::size_t i = 0; i < params_.size(); ++i) {

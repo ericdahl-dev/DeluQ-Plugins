@@ -42,6 +42,27 @@ struct TransportState {
 	void setBpm(double newBpm) noexcept;
 };
 
+/// The firmware's reverb, except that it still knows its filter settings while the model has no filters (Freeverb):
+/// those read back as 0 there, which a save would then keep.
+class ReverbWithFilterMemory final : public deluge::dsp::Reverb {
+public:
+	void setHPF(float f) override {
+		hpfSetting_ = f;
+		deluge::dsp::Reverb::setHPF(f);
+	}
+	[[nodiscard]] float getHPF() const override { return hpfSetting_; }
+
+	void setLPF(float f) override {
+		lpfSetting_ = f;
+		deluge::dsp::Reverb::setLPF(f);
+	}
+	[[nodiscard]] float getLPF() const override { return lpfSetting_; }
+
+private:
+	float hpfSetting_{0.0f};
+	float lpfSetting_{0.0f};
+};
+
 class EngineContext {
 public:
 	EngineContext();
@@ -93,7 +114,7 @@ public:
 	}
 
 	// --- Per-instance Reverb, Stutterer & DX7 Engines ---
-	deluge::dsp::Reverb reverb{};
+	ReverbWithFilterMemory reverb{};
 	Stutterer stutterer{};
 	EngineMkI engineMkI{};
 	FmCore engineModern{};

@@ -176,6 +176,11 @@ private:
 	int64_t lastSidechainSyncStep_{-1};
 	double chunkPpqAccumulator_{0.0};
 
+	// Rings the reverb out once nothing is sent to it: it stops after this long below this level (far below hearing)
+	static constexpr int kReverbQuietSamples = 22050;
+	static constexpr int32_t kReverbQuietLevel = 100;
+	int reverbTailSamples_{0};
+
 	// Lock-free preset swap & non-RT reclamation
 	PresetHandoff<ParsedFxPresetState> presetHandoff_;
 	std::mutex nonRtStateMutex_;

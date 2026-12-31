@@ -591,9 +591,9 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 #endif
 
 	// 3. Explicit post-Sound::render Reverb step (§2.6)
-	// The firmware's reverbOutputVolume in renderReverb() with no sidechain ducking: (2^29 >> 15) * (2^29 >> 14)
-	int32_t revAmpL = 1 << 29;
-	int32_t revAmpR = 1 << 29;
+	const int32_t reverbOutputVolume = renderReverbSidechain(sideChainHitPending, n);
+	int32_t revAmpL = reverbOutputVolume;
+	int32_t revAmpR = reverbOutputVolume;
 	if (ctx_->reverbPan != 0) {
 		int32_t panL = 0;
 		int32_t panR = 0;
@@ -625,6 +625,34 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 		outAudio[i].l = static_cast<int32_t>(std::llround(l));
 		outAudio[i].r = static_cast<int32_t>(std::llround(r));
 	}
+}
+
+int32_t SynthProcessor::renderReverbSidechain(int32_t sideChainHitPending, std::size_t numSamples) {
+	// What the firmware's updateReverbParams() and renderReverb() do with the reverb's sidechain on "auto": the reverb
+	// follows the sound that sends the most to it, which here is the only one. It has an envelope of its own, because
+	// Sound::render() stops the sound's once the sound has gone quiet, and the reverb rings on after that.
+	int32_t sidechainOutput = 0;
+	int32_t volumeInEffect = 0;
+	ParamDescriptor postReverbVolume{};
+	postReverbVolume.setToHaveParamOnly(params::GLOBAL_VOLUME_POST_REVERB_SEND);
+	auto* cables = paramManager_.getPatchCableSet();
+	const uint8_t cable = cables->getPatchCableIndex(PatchSource::SIDECHAIN, postReverbVolume);
+	if (cable != 255) {
+		volumeInEffect = cables->getModifiedPatchCableAmount(cable, params::GLOBAL_VOLUME_POST_REVERB_SEND);
+	}
+	if (volumeInEffect != 0) {
+		reverbSidechain_.cloneFrom(&sound_->sidechain);
+		if (sideChainHitPending != 0) {
+			reverbSidechain_.registerHit(sideChainHitPending);
+		}
+		sidechainOutput =
+		    reverbSidechain_.render(static_cast<uint16_t>(numSamples),
+		                            paramManager_.getUnpatchedParamSet()->getValue(params::UNPATCHED_SIDECHAIN_SHAPE));
+	}
+	const int32_t positivePatchedValue = multiply_32x32_rshift32(sidechainOutput, volumeInEffect) + (1 << 29);
+	// A cable that raises the volume can go past the top, where the firmware's own sum would wrap around
+	return static_cast<int32_t>(std::min<int64_t>(
+	    static_cast<int64_t>(positivePatchedValue >> 15) * (positivePatchedValue >> 14), 2147483647));
 }
 
 void SynthProcessor::handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, ModelStackWithThreeMainThings* ms) {
