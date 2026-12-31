@@ -15,3 +15,7 @@ initialisers
 
 # The Deluge firmware's code, and DeluQ's synths, which are kept in DeluQ.
 path: engine/
+
+# Kept in Skeyelab/deluge-vst (docs/SHARED-CODE.md) and the same as there: a spelling is corrected there first.
+path: UPSTREAM_SYNC.md
+path: tests/unit/multi_instance_isolation_test.cpp
