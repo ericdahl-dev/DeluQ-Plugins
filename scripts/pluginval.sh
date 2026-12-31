@@ -6,8 +6,8 @@ bundle=$1
 
 tag=v1.0.4
 case "$(uname -s)" in
-	Darwin) platform=macOS; sha=REPLACE_WITH_PLUGINVAL_MACOS_SHA256 ;;
-	Linux)  platform=Linux; sha=REPLACE_WITH_PLUGINVAL_LINUX_SHA256 ;;
+	Darwin) platform=macOS; sha=3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f ;;
+	Linux)  platform=Linux; sha=c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352 ;;
 	*) echo "No pluginval download for this system" >&2; exit 1 ;;
 esac
 asset=pluginval_$platform.zip
