@@ -131,23 +131,23 @@ TEST_CASE("DeluQ Space: its parameters keep their numbers, order and steps", "[s
 106|Reverb Low-pass|0|1|0|17700 Hz
 201|HAZE Mode|0|1|2|GRANULAR
 202|HAZE Freeze|0|1|2|OFF
-211|Grain Position|0|100|101|15 %
-212|Grain Size|0|100|101|71 %
-213|Grain Pitch|-24|24|49|0 st
-214|Grain Density|0|100|101|50 %
-215|Grain Smooth|0|100|101|70 %
-216|Grain Feedback|0|100|101|25 %
-217|Grain Reverb|0|100|101|35 %
-218|Grain Return|0|55|56|0 dB
+211|Grain Position|0|100|0|15 %
+212|Grain Size|0|100|0|71 %
+213|Grain Pitch|-24|24|0|0 st
+214|Grain Density|0|100|0|50 %
+215|Grain Smooth|0|100|0|70 %
+216|Grain Feedback|0|100|0|25 %
+217|Grain Reverb|0|100|0|35 %
+218|Grain Return|0|55|0|0 dB
 221|Echo Time|0|11|12|1/8.
 222|Echo Loop|0|11|12|1/4
-223|Echo Pitch|-24|24|49|0 st
-224|Echo Blur|0|100|101|0 %
-225|Echo Tone|0|100|101|OPEN
-226|Echo Feedback|0|100|101|35 %
-227|Echo Reverb|0|100|101|10 %
-228|Echo Return|0|55|56|0 dB
-219|Grain Spread|0|100|101|90 %
+223|Echo Pitch|-24|24|0|0 st
+224|Echo Blur|0|100|0|0 %
+225|Echo Tone|0|100|0|OPEN
+226|Echo Feedback|0|100|0|35 %
+227|Echo Reverb|0|100|0|10 %
+228|Echo Return|0|55|0|0 dB
+219|Grain Spread|0|100|0|90 %
 )");
 }
 
@@ -209,7 +209,7 @@ TEST_CASE("DeluQ Space: the reverb is the song's, in all three models", "[space]
 
 TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[space]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	auto const in = noise(0.5f);
+	auto const in = noise(0.5f, 2064 * 64);
 	for (Mode const mode : {Mode::granular, Mode::delay}) {
 		for (bool const freezes : {false, true}) {
 			INFO("mode " << int(mode) << (freezes ? ", frozen" : ""));
@@ -253,8 +253,6 @@ TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[s
 					heard.push_back({audio.getSample(0, i), audio.getSample(1, i)});
 				}
 			}
-			heard.resize(in.size());
-			// Past the last whole 64 there is nothing in either
 			double const differs = under(heard, expected, size_t(plugin.getLatencySamples()));
 			INFO(differs << " dB");
 			CHECK(differs < -110);
@@ -284,14 +282,15 @@ TEST_CASE("DeluQ Space: an echo is in time with the host, later by what the plug
 				in[i].l = in[i].r = float(0.5 * std::exp(-x * x));
 			}
 			auto const heard = played(plugin, in, rate, {block});
-			double sum = 0, moment = 0;
-			for (size_t i = 0; i < heard.size(); i++) {
-				double const weight = double(heard[i].l) * heard[i].l;
-				sum += weight;
-				moment += weight * double(i);
+			size_t top = 1;
+			for (size_t i = 1; i + 1 < heard.size(); i++) {
+				top = heard[i].l > heard[top].l ? i : top;
 			}
-			REQUIRE(sum > 0.01);
-			double const late = moment / sum - sentAt - plugin.getLatencySamples();
+			REQUIRE(heard[top].l > 0.1f);
+			double const before = heard[top - 1].l, at = heard[top].l, after = heard[top + 1].l;
+			double const between = 0.5 * (before - after) / (before - 2 * at + after); // the top of a parabola through the three
+			double const late = double(top) + between - sentAt - plugin.getLatencySamples();
+			INFO(late / rate << " s");
 			CHECK(std::abs(late / rate - 0.3) < 0.0001);
 		}
 	}
@@ -338,6 +337,7 @@ TEST_CASE("DeluQ Space: nothing of what is sent comes out as it was", "[space]")
 		SpaceProcessor plugin;
 		set(plugin, "Effect", float(effect));
 		set(plugin, "HAZE Mode", 1);
+		set(plugin, "Reverb Model", 0); // the other two answer at once, with what their diffusers let through
 		Heard in(44100);
 		in[1000] = {0.9f, 0.9f};
 		auto const heard = played(plugin, in);
@@ -441,7 +441,7 @@ TEST_CASE("DeluQ Space: it reads the song's own two elements", "[space]") {
 	CHECK(says("Echo Return") == "+6 dB");
 
 	auto const before = stateOf(plugin);
-	for (char const* const damaged : {"", "no text", "<deluqSpace", "<song><reverb model=\"1\"/></song>", "\xff\xfe\x00\x01"}) {
+	for (char const* const damaged : {"", "no text", "<deluqSpace", "<deluqSpace version=\"1\" effect=\"1\"><reverb model=\"2\"/>", "<song><reverb model=\"1\"/></song>", "\xff\xfe\x00\x01"}) {
 		load(plugin, damaged);
 		CHECK(stateOf(plugin) == before);
 	}

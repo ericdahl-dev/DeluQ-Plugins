@@ -219,8 +219,9 @@ String toText(Settings const& settings) {
 }
 
 std::optional<Settings> fromText(String const& text) {
-	auto const root = juce::parseXML(text);
-	if (root == nullptr || !root->hasTagName("deluqSpace")) {
+	juce::XmlDocument document(text);
+	auto const root = document.getDocumentElement(); // of a text that was cut off it gives what there is
+	if (root == nullptr || document.getLastParseError().isNotEmpty() || !root->hasTagName("deluqSpace") || !root->hasAttribute("version")) {
 		return std::nullopt;
 	}
 	Settings settings;

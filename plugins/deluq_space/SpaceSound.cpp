@@ -36,19 +36,31 @@ void Sound::render(Settings const& settings, std::span<StereoSample const> in, s
 	if (changes() && fade_ <= 0) {
 		begin(settings);
 	}
+	// What goes in is faded too: the next one would hear a tone begin with a step, and HAZE would play that again and again
 	float const step = changes() ? -kFadeStep : kFadeStep;
+	bool const fades = fade_ < 1 || step < 0;
+	alignas(64) std::array<StereoSample, kMostFrames> faded;
+	auto fade = [step, gain = fade_](std::span<StereoSample const> from, std::span<StereoSample> to) mutable {
+		for (size_t i = 0; i < to.size(); i++) {
+			gain = std::clamp(gain + step, 0.0f, 1.0f);
+			to[i].l = int32_t(double(from[i].l) * gain);
+			to[i].r = int32_t(double(from[i].r) * gain);
+		}
+		return gain;
+	};
+	auto fadeOut = fade; // from the same gain on
+	if (fades) {
+		fade(in, std::span(faded.data(), in.size()));
+		in = std::span<StereoSample const>(faded.data(), in.size());
+	}
 	if (effect_ == Effect::reverb) {
 		renderReverb(settings.reverb, in, out);
 	}
 	else {
 		renderHaze(settings, in, out);
 	}
-	if (fade_ < 1 || step < 0) {
-		for (StereoSample& sample : out) {
-			fade_ = std::clamp(fade_ + step, 0.0f, 1.0f);
-			sample.l = int32_t(double(sample.l) * fade_);
-			sample.r = int32_t(double(sample.r) * fade_);
-		}
+	if (fades) {
+		fade_ = fadeOut(out, out);
 	}
 }
 
