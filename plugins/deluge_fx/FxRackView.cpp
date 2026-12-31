@@ -12,6 +12,7 @@ namespace {
 
 constexpr int kMinRackContentW = 940;
 constexpr int kMinRackContentH = 490;
+constexpr int kResetArmedTicks = 60; // 3 s of the editor's 20 Hz timer
 
 [[nodiscard]] float readRawParam(juce::AudioProcessorValueTreeState& apvts, const char* id,
                                  float fallback = 0.0f) noexcept {
@@ -60,8 +61,7 @@ FxRackView::FxRackView(FxProcessor& processor) : processor_(processor) {
 	viewport_.setScrollBarsShown(true, true);
 	addAndMakeVisible(viewport_);
 
-	subBarTitle_.setText("DELUGE FX SIGNAL CHAIN -- 10 DEDICATED HARDWARE STAGES (COMPRESSOR & SIDECHAIN DUCKING SEPARATED)",
-	                       juce::dontSendNotification);
+	subBarTitle_.setText("DELUGE FX SIGNAL CHAIN", juce::dontSendNotification);
 	subBarTitle_.setFont(Theme::makeFont(9.5f, true, true));
 	subBarTitle_.setColour(juce::Label::textColourId, Theme::colour(Theme::kPadCyan));
 	canvas_.addAndMakeVisible(subBarTitle_);
@@ -72,6 +72,25 @@ FxRackView::FxRackView(FxProcessor& processor) : processor_(processor) {
 	subBarHint_.setFont(Theme::makeFont(9.0f, false, true));
 	subBarHint_.setColour(juce::Label::textColourId, Theme::colour(Theme::kTextMuted));
 	canvas_.addAndMakeVisible(subBarHint_);
+
+	// Master bar (4 params) and reset
+	bindMasterSlider(inputTrim_, "input_trim", "INPUT", true);
+	bindMasterSlider(outputTrim_, "output_trim", "OUTPUT", true);
+	bindMasterSlider(dryWet_, "dry_wet", "DRY/WET", false);
+	bindPadToggle(masterBypass_, "master_bypass");
+	resetButton_.onClick = [this]() {
+		if (resetArmedTicks_ == 0) {
+			setResetArmed(true);
+			return;
+		}
+		setResetArmed(false);
+		processor_.resetToNeutral();
+		if (onParamReadout) {
+			onParamReadout("PRESET", "INIT");
+		}
+	};
+	setResetArmed(false);
+	canvas_.addAndMakeVisible(resetButton_);
 
 	// Stage 1: Dual Filter (9 params: lpf_mode, lpf_freq, lpf_res, lpf_morph, hpf_mode, hpf_freq, hpf_res, hpf_morph, filter_route)
 	bindCombo(filterRoute_, "filter_route");
@@ -133,7 +152,7 @@ FxRackView::FxRackView(FxProcessor& processor) : processor_(processor) {
 				p->setValueNotifyingHost(active ? 1.0f : 0.0f);
 			}
 			if (onParamReadout) {
-				onParamReadout(active ? "HOLD" : " OFF");
+				onParamReadout("STUTTER", active ? "HOLD" : " OFF");
 			}
 			refreshVisualizers();
 		};
@@ -196,6 +215,11 @@ void FxRackView::clearAllAttachments() {
 			k->clearBinding();
 		}
 	}
+	inputTrim_.attachment.reset();
+	outputTrim_.attachment.reset();
+	dryWet_.attachment.reset();
+	masterBypass_.attachment.reset();
+
 	filterRoute_.attachment.reset();
 	lpfMode_.attachment.reset();
 	hpfMode_.attachment.reset();
@@ -236,6 +260,39 @@ void FxRackView::bindCombo(ComboControl& ctrl, const char* paramId) {
 		ctrl.attachment =
 		    std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, paramId, ctrl.combo);
 	}
+}
+
+void FxRackView::setResetArmed(bool armed) {
+	resetArmedTicks_ = armed ? kResetArmedTicks : 0;
+	resetButton_.setButtonText(armed ? "Sure?" : "Reset Neutral");
+}
+
+void FxRackView::bindMasterSlider(MasterSlider& ctrl, const char* paramId, const char* name, bool isDb) {
+	boundParamIds_.emplace_back(paramId);
+	auto& apvts = processor_.getApvts();
+	auto& slider = ctrl.slider;
+	ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, paramId, slider);
+	if (const auto* param = apvts.getParameter(paramId)) {
+		slider.setDoubleClickReturnValue(true, param->convertFrom0to1(param->getDefaultValue()));
+	}
+	auto valueText = [isDb](double v) {
+		return isDb ? juce::String(std::abs(v) < 0.05 ? 0.0 : v, 1) : juce::String(static_cast<int>(std::lround(v * 100.0)));
+	};
+	const juce::String label(name);
+	slider.textFromValueFunction = [label, isDb, valueText](double v) {
+		return label + " " + valueText(v) + (isDb ? " dB" : "%");
+	};
+	slider.setTextBoxIsEditable(false); // a click on the text must drag or reset the bar, not open an editor
+	slider.updateText();
+	slider.setColour(juce::Slider::trackColourId, Theme::colour(Theme::kPadCyan).withAlpha(0.28f));
+	slider.setColour(juce::Slider::textBoxTextColourId, Theme::colour(Theme::kTextPrimary));
+	slider.setColour(juce::Slider::textBoxOutlineColourId, Theme::colour(Theme::kSilkLine));
+	slider.onValueChange = [this, &slider, label, valueText]() {
+		if (onParamReadout) {
+			onParamReadout(label, valueText(slider.getValue()));
+		}
+	};
+	canvas_.addAndMakeVisible(slider);
 }
 
 void FxRackView::bindPadToggle(PadToggleControl& ctrl, const char* paramId) {
@@ -282,10 +339,13 @@ void FxRackView::emitKnobReadout(ui::DelugeKnob& knob) {
 	}
 	const double val = knob.slider().getValue();
 	const int pct = static_cast<int>(std::lround(knob.slider().valueToProportionOfLength(val) * 100.0));
-	onParamReadout(juce::String(pct).paddedLeft('0', 3));
+	onParamReadout(knob.getLabelText(), juce::String(pct).paddedLeft('0', 3));
 }
 
 void FxRackView::updateTelemetry(uint16_t stageActiveMask, float compGrDb, float sidechainDuckGain) {
+	if (resetArmedTicks_ > 0 && --resetArmedTicks_ == 0) {
+		setResetArmed(false);
+	}
 	const bool maskChanged = (stageActiveMask != lastStageActiveMask_);
 	lastStageActiveMask_ = stageActiveMask;
 	lastCompGrDb_ = compGrDb;
@@ -401,7 +461,19 @@ void FxRackView::paintRack(juce::Graphics& g, juce::Rectangle<int> bounds) {
 void FxRackView::layoutRack(juce::Rectangle<int> bounds) {
 	auto area = bounds.reduced(6, 4);
 	auto subRow = area.removeFromTop(20).reduced(6, 0);
-	subBarHint_.setBounds(subRow.removeFromRight(std::min(360, subRow.getWidth() / 2)));
+	resetButton_.setBounds(subRow.removeFromRight(100).reduced(0, 1));
+	subRow.removeFromRight(6);
+	masterBypass_.pad.setBounds(subRow.removeFromRight(72).reduced(0, 1));
+	for (auto* master : {&dryWet_, &outputTrim_, &inputTrim_}) {
+		subRow.removeFromRight(6);
+		master->slider.setBounds(subRow.removeFromRight(116).reduced(0, 1));
+	}
+	subRow.removeFromRight(6);
+	const bool roomForHint = subRow.getWidth() >= 520;
+	subBarHint_.setVisible(roomForHint);
+	if (roomForHint) {
+		subBarHint_.setBounds(subRow.removeFromRight(360));
+	}
 	subBarTitle_.setBounds(subRow);
 	area.removeFromTop(5);
 

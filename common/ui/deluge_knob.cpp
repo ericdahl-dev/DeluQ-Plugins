@@ -20,9 +20,7 @@ DelugeKnob::DelugeKnob(juce::String labelText, bool bipolar)
 	slider_.setColour(juce::Slider::textBoxTextColourId, Theme::colour(Theme::kTextPrimary));
 	slider_.setColour(juce::Slider::textBoxBackgroundColourId, Theme::colour(Theme::kBgScope));
 	slider_.setColour(juce::Slider::textBoxOutlineColourId, Theme::colour(Theme::kSilkSubtle));
-	if (bipolar_) {
-		slider_.setDoubleClickReturnValue(true, 0.5);
-	}
+	updateCentered();
 	addAndMakeVisible(slider_);
 }
 
@@ -38,6 +36,10 @@ void DelugeKnob::endActiveSliderGesture() noexcept {
 		                                 &slider_, &slider_, juce::Time::getCurrentTime(),
 		                                 juce::Point<float>(), juce::Time::getCurrentTime(), 1, false));
 	}
+}
+
+void DelugeKnob::updateCentered() {
+	slider_.getProperties().set(kCenteredSliderProperty, bipolar_);
 }
 
 void DelugeKnob::clearBinding() {
@@ -74,11 +76,9 @@ void DelugeKnob::rebindParameter(juce::AudioProcessorValueTreeState& apvts, cons
 		return juce::String(clean, 2);
 	};
 	slider_.updateText();
-	if (bipolar_ && slider_.getMinimum() >= 0.0 && slider_.getMaximum() <= 1.0) {
-		slider_.setDoubleClickReturnValue(true, 0.5);
-	}
-	else if (bipolar_ && slider_.getMinimum() < 0.0 && slider_.getMaximum() > 0.0) {
-		slider_.setDoubleClickReturnValue(true, 0.0);
+	updateCentered();
+	if (const auto* param = apvts.getParameter(newParamId)) {
+		slider_.setDoubleClickReturnValue(true, param->convertFrom0to1(param->getDefaultValue()));
 	}
 	else {
 		slider_.setDoubleClickReturnValue(false, 0.0);

@@ -39,12 +39,15 @@ public:
 			mainView_->selectTab(tabIndex);
 		}
 	}
+	void clickInitForTesting() { resetButton_.onClick(); }
+	[[nodiscard]] juce::String getInitTextForTesting() const { return resetButton_.getButtonText(); }
 	[[nodiscard]] bool isWarningBannerVisibleForTesting() const noexcept { return warningBanner_.isVisible(); }
 	[[nodiscard]] juce::String getWarningBannerTextForTesting() const { return warningBanner_.getText(); }
 
 private:
 	void timerCallback() override;
 	void refreshHeaderAndBanner();
+	void setInitArmed(bool armed);
 	void drawDelugeLogo(juce::Graphics& g, juce::Rectangle<float> bounds) const;
 	void openFileChooser();
 	void openPasteXmlDialog();
@@ -53,6 +56,7 @@ private:
 
 	SynthProcessor& processor_;
 	DelugeLookAndFeel lookAndFeel_;
+	juce::TooltipWindow tooltips_{this};
 
 	// Top hardware header (68 px)
 	juce::Label patchNameLabel_;
@@ -82,6 +86,7 @@ private:
 	uint64_t lastObservedPresetGen_{0};
 	juce::String hoverSevenSegText_;
 	int hoverCountdownTicks_{0};
+	int initArmedTicks_{0}; // Init resets the sound only on a second press while this runs
 	bool warningDismissed_{false};
 	juce::String lastDismissedWarning_;
 };

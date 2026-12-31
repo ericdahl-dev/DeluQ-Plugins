@@ -26,15 +26,22 @@ public:
 	bool isInterestedInFileDrag(const juce::StringArray& files) override;
 	void filesDropped(const juce::StringArray& files, int x, int y) override;
 
+	void loadXmlString(const juce::String& xml);
+
 	// Programmatic test accessors
 	void refreshForTesting() { timerCallback(); }
 	[[nodiscard]] std::vector<std::string> collectUiBoundParamIds() const;
+	[[nodiscard]] juce::String getReadoutForTesting() const { return transientSevenSegText_; }
+	[[nodiscard]] juce::String getReadoutNameForTesting() const { return readoutName_; }
 	[[nodiscard]] FxRackView& getRackViewForTesting() noexcept { return *rackView_; }
 	[[nodiscard]] const FxRackView& getRackViewForTesting() const noexcept { return *rackView_; }
 
 private:
 	void timerCallback() override;
 	void drawDelugeFxLogo(juce::Graphics& g, juce::Rectangle<float> bounds) const;
+	void showReadout(const juce::String& name, const juce::String& segText);
+	void showKnobReadout(const juce::String& name, const juce::String& segText);
+	void setReadoutName(const juce::String& name);
 	void openFileChooser();
 	void saveXmlFile();
 
@@ -61,6 +68,7 @@ private:
 	std::unique_ptr<juce::FileChooser> fileChooser_;
 	uint64_t lastObservedPresetGen_{0};
 	juce::String transientSevenSegText_;
+	juce::String readoutName_{"HOST BPM"}; // what the left display shows, printed under it
 	int transientCountdownTicks_{0};
 };
 

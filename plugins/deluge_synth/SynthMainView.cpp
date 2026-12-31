@@ -16,6 +16,18 @@ namespace params = deluge::modulation::params;
 namespace {
 
 constexpr int32_t kMaxCableQ31 = 1073741824;
+constexpr int kComboNameHeight = 11;
+
+/// Prints what a drop-down sets just above it, on the page that holds it.
+void drawComboName(juce::Graphics& g, const juce::ComboBox& combo, const char* name) {
+	if (!combo.isVisible()) {
+		return;
+	}
+	g.setColour(Theme::colour(Theme::kTextSecondary));
+	g.setFont(Theme::makeFont(8.8f, true));
+	g.drawText(name, combo.getBounds().withY(combo.getY() - kComboNameHeight).withHeight(kComboNameHeight),
+	           juce::Justification::centredLeft, true);
+}
 
 [[nodiscard]] int32_t signedNormToCableQ31(float depthSigned) noexcept {
 	const double clamped = std::clamp(static_cast<double>(depthSigned), -1.0, 1.0);
@@ -616,6 +628,9 @@ void SynthMainView::buildSynthTab() {
 		for (const auto& box : synthBoxes_) {
 			Theme::drawSilkscreenModuleBox(g, box);
 		}
+		drawComboName(g, lfoTypeCombo_, "WAVE");
+		drawComboName(g, lfo1Sync_.combo, "SYNC");
+		drawComboName(g, lfo1SyncType_.combo, "SYNC TYPE");
 	});
 
 	synthPage_->setLayoutCallback([this](juce::Rectangle<int> bounds) {
@@ -1309,6 +1324,11 @@ void SynthMainView::buildArpTab() {
 	arpPage_->setPaintCallback([this](juce::Graphics& g, juce::Rectangle<int>) {
 		Theme::drawSilkscreenModuleBox(g, arpBoxes_[0], "ARPEGGIATOR PATTERN & STEP SEQUENCER");
 		Theme::drawSilkscreenModuleBox(g, arpBoxes_[1], "PROBABILITY, RATCHETS & HUMANIZE (25 PARAMS)");
+		drawComboName(g, arpNoteMode_.combo, "NOTE ORDER");
+		drawComboName(g, arpOctMode_.combo, "OCTAVE ORDER");
+		drawComboName(g, arpSync_.combo, "SYNC");
+		drawComboName(g, arpSyncType_.combo, "SYNC TYPE");
+		drawComboName(g, arpMpeVelocity_.combo, "MPE VELOCITY");
 	});
 
 	arpPage_->setLayoutCallback([this](juce::Rectangle<int> bounds) {
@@ -1332,6 +1352,7 @@ void SynthMainView::buildArpTab() {
 			arpPatternDisplay_.setBounds(r.removeFromTop(patH));
 			r.removeFromTop(6);
 
+			r.removeFromTop(kComboNameHeight);
 			auto comboRow1 = r.removeFromTop(22);
 			const int cw1 = std::max(72, (comboRow1.getWidth() - 12) / 4);
 			arpNoteMode_.combo.setBounds(comboRow1.removeFromLeft(cw1));
@@ -1343,6 +1364,7 @@ void SynthMainView::buildArpTab() {
 			arpSyncType_.combo.setBounds(comboRow1);
 			r.removeFromTop(6);
 
+			r.removeFromTop(kComboNameHeight);
 			auto comboRow2 = r.removeFromTop(22);
 			arpMpeVelocity_.combo.setBounds(comboRow2.removeFromLeft(std::max(100, comboRow2.getWidth() / 3)));
 			r.removeFromTop(6);
@@ -1411,6 +1433,8 @@ void SynthMainView::buildGlbTab() {
 	glbPage_->setPaintCallback([this](juce::Graphics& g, juce::Rectangle<int>) {
 		Theme::drawSilkscreenModuleBox(g, glbBoxes_[0], "ENGINE, POLYPHONY & UNISON");
 		Theme::drawSilkscreenModuleBox(g, glbBoxes_[1], "DX7 ENGINE & XML PATCH METADATA");
+		drawComboName(g, synthMode_.combo, "SYNTH MODE");
+		drawComboName(g, polyphony_.combo, "POLYPHONY");
 	});
 
 	glbPage_->setLayoutCallback([this](juce::Rectangle<int> bounds) {
@@ -1428,7 +1452,7 @@ void SynthMainView::buildGlbTab() {
 			auto r = leftBox.reduced(8, 6);
 			auto hdr = r.removeFromTop(20);
 			mpeEnabled_.pad.setBounds(hdr.removeFromRight(62));
-			r.removeFromTop(6);
+			r.removeFromTop(6 + kComboNameHeight);
 			auto topRow = r.removeFromTop(24);
 			const int cw = std::max(100, (topRow.getWidth() - 8) / 2);
 			synthMode_.combo.setBounds(topRow.removeFromLeft(cw));

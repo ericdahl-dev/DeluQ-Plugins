@@ -34,7 +34,7 @@ public:
 	[[nodiscard]] std::vector<std::string> collectUiBoundParamIds() const;
 
 	/// Optional hover/value readout callback for the top hardware 7-segment display.
-	std::function<void(const juce::String&)> onParamReadout;
+	std::function<void(const juce::String& name, const juce::String& segText)> onParamReadout;
 
 	// Programmatic test accessors
 	[[nodiscard]] uint16_t getLastStageActiveMask() const noexcept { return lastStageActiveMask_; }
@@ -42,6 +42,10 @@ public:
 	[[nodiscard]] ui::EqCurveDisplay& getEqCurveDisplay() noexcept { return eqCurve_; }
 	[[nodiscard]] ui::CompScMeter& getCompMeter() noexcept { return compMeter_; }
 	[[nodiscard]] ui::CompScMeter& getSidechainMeter() noexcept { return scMeter_; }
+	/// Asks "Sure?" on the reset button, or takes the question back.
+	void setResetArmed(bool armed);
+	[[nodiscard]] juce::TextButton& getResetButton() noexcept { return resetButton_; }
+	[[nodiscard]] juce::Slider& getInputTrimSlider() noexcept { return inputTrim_.slider; }
 	[[nodiscard]] ui::RgbPadButton& getStutterHoldPad() noexcept { return stutterHoldPad_; }
 	[[nodiscard]] ui::DelugeKnob& getLpfFreqKnob() noexcept { return lpfFreqKnob_; }
 
@@ -86,6 +90,20 @@ private:
 
 	juce::Label subBarTitle_;
 	juce::Label subBarHint_;
+
+	// Master bar above the stages
+	struct MasterSlider {
+		juce::Slider slider{juce::Slider::LinearBar, juce::Slider::TextBoxLeft};
+		std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+	};
+	MasterSlider inputTrim_;
+	MasterSlider outputTrim_;
+	MasterSlider dryWet_;
+	PadToggleControl masterBypass_{"BYPASS", ui::Theme::colour(ui::Theme::kPadAmber)};
+	juce::TextButton resetButton_;
+	int resetArmedTicks_{0}; // resets only on a second press while this runs
+
+	void bindMasterSlider(MasterSlider& ctrl, const char* paramId, const char* name, bool isDb);
 
 	// Stage 1: Dual Filter
 	ComboControl filterRoute_;

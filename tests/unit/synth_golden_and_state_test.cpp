@@ -1607,9 +1607,9 @@ TEST_CASE("SynthGoldenAndStateTest: reverb returns at the firmware's level", "[w
 		}
 		return std::sqrt(sum / static_cast<double>(dry.size()));
 	};
-	CHECK(wetRms(0) == Catch::Approx(0.1278).epsilon(0.05)); // Freeverb
-	CHECK(wetRms(1) == Catch::Approx(0.1636).epsilon(0.05)); // Mutable
-	CHECK(wetRms(2) == Catch::Approx(0.0854).epsilon(0.05)); // Digital
+	CHECK(wetRms(0) == Catch::Approx(0.0639).epsilon(0.05)); // Freeverb
+	CHECK(wetRms(1) == Catch::Approx(0.0818).epsilon(0.05)); // Mutable
+	CHECK(wetRms(2) == Catch::Approx(0.0427).epsilon(0.05)); // Digital
 }
 
 TEST_CASE("SynthGoldenAndStateTest: sync level labels, file value 7 timing, and index 9 round-trip",

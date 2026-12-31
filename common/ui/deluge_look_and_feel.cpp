@@ -1,4 +1,5 @@
 #include "common/ui/deluge_look_and_feel.h"
+#include "common/ui/deluge_knob.h"
 #include "common/ui/deluge_theme.h"
 #include <algorithm>
 #include <cmath>
@@ -65,10 +66,9 @@ void DelugeLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
 		                                         juce::PathStrokeType::rounded));
 	}
 
-	// Active value arc (unipolar from start, or bipolar from midpoint if slider minimum < 0 or doubleClickReturnValue == 0.5)
+	// Active value arc (unipolar from start, or from the midpoint if the minimum is < 0 or the slider is marked as centered)
 	const bool centered01 = (slider.getMinimum() == 0.0 && slider.getMaximum() == 1.0
-	                         && slider.isDoubleClickReturnEnabled()
-	                         && std::abs(slider.getDoubleClickReturnValue() - 0.5) < 1e-4);
+	                         && static_cast<bool>(slider.getProperties()[ui::kCenteredSliderProperty]));
 	const bool bipolar = centered01 || (slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0);
 	const float midAngle = 0.5f * (rotaryStartAngle + rotaryEndAngle);
 	const float arcStart = bipolar ? std::min(midAngle, angle) : rotaryStartAngle;
