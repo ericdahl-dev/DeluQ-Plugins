@@ -1,4 +1,5 @@
-// What a second reader of the window found (Codex, December 30, 2026), each with the case that showed it, and its near relations.
+// What a second reader of the window found (Codex, December 30, 2026), each with the case that showed it, and its near relations. At the end
+// what the wild session found.
 #include "DeluqEditor.h"
 #include "deluq_test_tools.h"
 #include "host_shim/vst_state_envelope.h"
@@ -474,5 +475,63 @@ TEST_CASE("DeluQ: the pedal held through a change of sound holds the next one's 
 		run(plugin, audio, midi, 4 * 44100, 64);
 		CHECK(audio.loudest(audio.audio.size() - 8820) < 0.0001f);
 	}
+	plugin.releaseResources();
+}
+
+// ---- What the wild session found: notes that never ended, cured in DeluQ (its pull request 390)
+
+TEST_CASE("DeluQ: a key begun twice ends when it is let go of", "[deluq][audio][review]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	auto const [synth, name] = GENERATE(table<std::string, std::string>(
+	    {{"MINI", "A01 FAT BASS"}, {"303", "A02 ACID"}, {"M24", "M01 RUBBER BASS"}, {"M24", "M11 PIPES"}, {"FM1-8P", "T17 SOUNDTRACK"}}));
+	enum { OneChannel, TwoChannels, Pedal };
+	int const way = GENERATE(OneChannel, TwoChannels, Pedal);
+	INFO(name << (way == OneChannel ? ", on one channel" : way == TwoChannels ? ", on two channels" : ", with the pedal down"));
+	SynthProcessor plugin;
+	plugin.deluq().model.choosePreset(presetNamed(synth, name));
+	plugin.prepareToPlay(44100.0, 512);
+	Played audio;
+	juce::MidiBuffer midi;
+	int const second = way == TwoChannels ? 2 : 1;
+	if (way == Pedal) {
+		midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 127), 0);
+	}
+	midi.addEvent(on(48), 1);
+	run(plugin, audio, midi, 8192, 512);
+	midi.addEvent(juce::MidiMessage::noteOn(second, 48, juce::uint8(100)), 0);
+	run(plugin, audio, midi, 8192, 512);
+	CHECK(audio.loudest() > 0.001f);
+	midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+	if (second != 1) {
+		midi.addEvent(juce::MidiMessage::noteOff(second, 48), 0);
+	}
+	if (way == Pedal) {
+		run(plugin, audio, midi, 8192, 512);
+		midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), 0);
+	}
+	run(plugin, audio, midi, 10 * 44100, 512);
+	CHECK(audio.loudest(audio.audio.size() - 8820) < 0.0001f);
+	plugin.releaseResources();
+}
+
+TEST_CASE("DeluQ: a string of M24's dies away, however long", "[deluq][audio][m24][review]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	SynthProcessor plugin;
+	plugin.deluq().model.choosePreset(presetNamed("M24", "M24 STEEL WIRE"));
+	plugin.prepareToPlay(44100.0, 512);
+	Played audio;
+	juce::MidiBuffer midi;
+	midi.addEvent(juce::MidiMessage::noteOn(1, 66, juce::uint8(55)), 0); // its loop gained a hair at this pitch: 1 dB more every 13 s
+	run(plugin, audio, midi, 4096, 512);
+	midi.addEvent(juce::MidiMessage::noteOff(1, 66), 0);
+	run(plugin, audio, midi, 20 * 44100, 512);
+	size_t const early = audio.audio.size();
+	run(plugin, audio, midi, 44100, 512);
+	float const before = audio.loudest(early);
+	run(plugin, audio, midi, 20 * 44100, 512);
+	size_t const late = audio.audio.size();
+	run(plugin, audio, midi, 44100, 512);
+	CHECK(before > 0);
+	CHECK(audio.loudest(late) < 0.5f * before);
 	plugin.releaseResources();
 }

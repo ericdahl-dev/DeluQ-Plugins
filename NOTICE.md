@@ -8,7 +8,7 @@ Changes to files of others were made for DeluQ Plugins from December 29, 2026 on
 | `engine/deluge` | [DelugeFirmware](https://github.com/SynthstromAudible/DelugeFirmware) 1.3, Synthstrom Audible and contributors, by way of deluge-vst (`UPSTREAM_SYNC.md`) | GPL-3.0-or-later | yes, by deluge-vst and here |
 | `engine/deluge/dsp/dx` | the DX7 code of music-synthesizer-for-android and Dexed, by way of the firmware | Apache-2.0 | see its files |
 | `engine/deluge/dsp/reverb/mutable` | Emilie Gillet, by way of the firmware | MIT | see its files |
-| `engine/hosted`, the wrappers, MINI and DRUM | [DeluQ](https://github.com/ericdahl-dev/DeluQ), commit `30babb69` | GPL-3.0-or-later | two files |
+| `engine/hosted`, the wrappers, MINI and DRUM | [DeluQ](https://github.com/ericdahl-dev/DeluQ), commit `03f5b16a` | GPL-3.0-or-later | two files |
 | `engine/hosted/fm1-8p` | [fm1-8p](https://github.com/ericdahl-dev/fm1-8p) | GPL-3.0-or-later (`LICENSE` there) | see `PIN.md` there |
 | `engine/hosted/bass303/open303`, `open303_hosted.*` | see `engine/hosted/bass303/PIN.md` | GPL-3.0-only (`LICENSE` in `open303`) | see there |
 | `engine/hosted/rxl` | see `NOTICE.md` and `PIN.md` there | GPL-3.0-only (`LICENSE` there) | yes, see there |
