@@ -89,8 +89,6 @@ public:
 	int32_t overrideAmplitudeEnvelopeReleaseRate;
 
 	bool justCreated{false};
-	/// DeluQ patch 0018: a voice sounds from the render its note starts in, not from the next one
-	static constexpr bool soundsAtOnce{true};
 
 	uint32_t getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::params::Local param);
 	void setAsUnassigned(ModelStackWithSoundFlags* modelStack, bool deletingSong = false);

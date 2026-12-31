@@ -64,13 +64,11 @@ int main(int argc, char** argv) {
 	}
 
 	auto ctx = std::make_unique<EngineContext>();
-	Song song(ctx->song);
-	currentSong = &song;
 	ScopedEngineContext scope(*ctx);
+	Song& song = ctx->firmwareSong();
 	auto sound = std::make_unique<VstSound>();
 	ParamManagerForTimeline pm;
-	auto const loaded = loadSoundPatchFromXml(xml, *ctx, song, *sound, pm);
-	currentSong = &song;
+	auto const loaded = loadSoundPatchFromXml(xml, *ctx, *sound, pm);
 	if (loaded.error != Error::NONE) {
 		std::cerr << "the preset didn't load\n";
 		return 1;
@@ -149,6 +147,9 @@ int main(int argc, char** argv) {
 		auto const before = std::chrono::steady_clock::now();
 		{
 			RtAllocGuard const noMemoryNow;
+			for (auto const& voice : sound->voices()) { // as SynthProcessor.cpp: a voice sounds from the render its note starts in
+				voice->justCreated = true;
+			}
 			sound->render(ms, out, ctx->reverbMemory.data(), 0);
 		}
 		seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
@@ -158,7 +159,7 @@ int main(int argc, char** argv) {
 		}
 		send.write((char const*)ctx->reverbMemory.data(), (std::streamsize)(w.frames * 4));
 		std::fill(out.begin(), out.end(), StereoSample{0, 0});
-		// As DeluQ gives the return, with no ducking; the plugin itself gives it twice that (SynthProcessor.cpp).
+		// As DeluQ gives the return, with no ducking.
 		ctx->reverb.setPanLevels(1 << 29, 1 << 29);
 		ctx->reverb.process(std::span<int32_t>(ctx->reverbMemory.data(), w.frames), out);
 		ret.write((char const*)out.data(), (std::streamsize)out.size_bytes());
@@ -169,6 +170,5 @@ int main(int argc, char** argv) {
 	             (unsigned long long)(getRtAllocViolationCount() + getRtDeallocViolationCount()));
 	sound->killAllVoices();
 	sound.reset();
-	currentSong = nullptr;
 	return 0;
 }

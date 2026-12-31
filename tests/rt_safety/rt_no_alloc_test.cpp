@@ -17,9 +17,7 @@
 TEST_CASE("RtNoAllocTest: zero allocations/deallocations across Sound + GlobalEffectable stress paths",
           "[ws3][rt_safety]") {
 	auto ctx = std::make_unique<deluge::vst::EngineContext>();
-	Song song(ctx->song);
 	deluge::vst::ScopedEngineContext scope(*ctx);
-	currentSong = &song;
 
 	auto sound = std::make_unique<deluge::vst::VstSound>();
 	ParamManagerForTimeline pm;
@@ -32,7 +30,8 @@ TEST_CASE("RtNoAllocTest: zero allocations/deallocations across Sound + GlobalEf
 
 	REQUIRE(pm.ensureExpressionParamSetExists());
 	deluge::vst::ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(), sound.get(),
+	                                                          nullptr, &pm);
 	auto* patchCableSet = pm.getPatchCableSet();
 	patchCableSet->setupPatching(ms->addParamCollectionAndId(patchCableSet, pm.getPatchCableSetSummary(), 0));
 	sound->patcher.performInitialPatching(*sound, pm);
@@ -45,7 +44,8 @@ TEST_CASE("RtNoAllocTest: zero allocations/deallocations across Sound + GlobalEf
 	REQUIRE(fxPm.setupUnpatched() == Error::NONE);
 	GlobalEffectable::initParams(&fxPm);
 	deluge::vst::ModelStackStorage fxMsStorage;
-	auto* fxMs = setupModelStackWithThreeMainThingsButNoNoteRow(fxMsStorage.raw(), &song, &fx, nullptr, &fxPm);
+	auto* fxMs = setupModelStackWithThreeMainThingsButNoNoteRow(fxMsStorage.raw(), &ctx->firmwareSong(), &fx, nullptr,
+	                                                            &fxPm);
 
 	constexpr int kBlockSize = 64;
 	constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
@@ -163,16 +163,11 @@ TEST_CASE("RtNoAllocTest: zero allocations/deallocations across Sound + GlobalEf
 	REQUIRE(deluge::vst::getRtDeallocViolationCount() == 0);
 
 	sound.reset();
-	if (currentSong == &song) {
-		currentSong = nullptr;
-	}
 }
 
 TEST_CASE("RtNoAllocTest: DelayBuffer extreme minimum rates and VstSound setOscTypeRtSafe", "[ws3][rt_safety]") {
 	auto ctx = std::make_unique<deluge::vst::EngineContext>();
-	Song song(ctx->song);
 	deluge::vst::ScopedEngineContext scope(*ctx);
-	currentSong = &song;
 
 	// 1. DelayBuffer extreme minimum rate guards (must not divide by zero or trap float->uint32_t in UBSan)
 	{
@@ -232,7 +227,4 @@ TEST_CASE("RtNoAllocTest: DelayBuffer extreme minimum rates and VstSound setOscT
 		sound.reset();
 	}
 
-	if (currentSong == &song) {
-		currentSong = nullptr;
-	}
 }

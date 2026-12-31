@@ -2,6 +2,7 @@
 
 #include "common/block_resampler.h"
 #include "common/param_bridge.h"
+#include "common/preset_handoff.h"
 #include "common/transport_sync.h"
 #include "host_shim/engine_context.h"
 #include "host_shim/model/song/song.h"
@@ -77,8 +78,10 @@ public:
 };
 
 struct ParsedFxPresetState {
+	ParsedFxPresetState() = default;
+	~ParsedFxPresetState(); // tears the FX host down inside scratchCtx
+
 	std::unique_ptr<EngineContext> scratchCtx;
-	std::unique_ptr<Song> scratchSong;
 	std::unique_ptr<VstFxHost> fxHost;
 	ParamManagerForTimeline paramManager;
 	FxParamBridge::FxRuntimeSettings runtime{};
@@ -126,7 +129,7 @@ public:
 	std::string exportDelugeFxXmlPreset();
 	void resetToNeutral();
 	void flushPendingPresetForTesting();
-	void drainRetiredSnapshotsForUi() { drainRetiredSnapshots(); }
+	void drainRetiredSnapshotsForUi() { presetHandoff_.reclaim(); }
 
 	juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts_; }
 	FxParamBridge& getParamBridge() noexcept { return paramBridge_; }
@@ -145,7 +148,6 @@ private:
 	void handleAsyncUpdate() override;
 	void timerCallback() override;
 	void scheduleSyncPollOnMessageThread();
-	static void destroyFxSnapshot(std::unique_ptr<ParsedFxPresetState> ptr);
 
 	static void internalChunkCallback(void* userData, std::span<const StereoSample> inAudio,
 	                                  std::span<StereoSample> outAudio,
@@ -155,7 +157,6 @@ private:
 	                          std::span<const BlockResampler::TimedMidiEvent> chunkEvents);
 	void applyPendingPresetOnAudioThread();
 	void applySnapshotToLiveEngine(ParsedFxPresetState& snap);
-	void drainRetiredSnapshots();
 	void initializeNeutralFxState();
 	void updateTailLengthEstimate() noexcept;
 
@@ -166,18 +167,17 @@ private:
 	BlockResampler resampler_;
 
 	std::unique_ptr<EngineContext> ctx_;
-	std::unique_ptr<Song> song_;
 	std::unique_ptr<VstFxHost> fx_;
 	ParamManagerForTimeline paramManager_;
 	FxParamBridge::FxRuntimeSettings runtime_{};
 
 	// Auto-synced sidechain phase tracking on audio thread
+	bool wasTransportPlaying_{false};
 	int64_t lastSidechainSyncStep_{-1};
 	double chunkPpqAccumulator_{0.0};
 
 	// Lock-free preset swap & non-RT reclamation
-	std::atomic<ParsedFxPresetState*> pendingPreset_{nullptr};
-	std::atomic<ParsedFxPresetState*> retiredHead_{nullptr};
+	PresetHandoff<ParsedFxPresetState> presetHandoff_;
 	std::mutex nonRtStateMutex_;
 	std::mutex stateCacheMutex_;
 	std::string cachedFxXml_;

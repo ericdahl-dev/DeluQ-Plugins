@@ -140,9 +140,7 @@ TEST_CASE("PatchCableBridgeTest: red-then-green RT-safety with LazyParamNodeVect
 	using namespace deluge::vst;
 
 	auto ctx = std::make_unique<EngineContext>();
-	Song song(ctx->song);
 	ScopedEngineContext scope(*ctx);
-	currentSong = &song;
 
 	auto sound = std::make_unique<VstSound>();
 	ParamManagerForTimeline pm;
@@ -152,7 +150,8 @@ TEST_CASE("PatchCableBridgeTest: red-then-green RT-safety with LazyParamNodeVect
 	REQUIRE(pm.ensureExpressionParamSetExists());
 
 	ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(), sound.get(),
+	                                                          nullptr, &pm);
 	auto* pcs = pm.getPatchCableSet();
 	auto* msPatch = ms->addParamCollectionAndId(pcs, pm.getPatchCableSetSummary(), 0);
 	pcs->setupPatching(msPatch);
@@ -216,11 +215,11 @@ TEST_CASE("PatchCableBridgeTest: red-then-green RT-safety with LazyParamNodeVect
 		{
 			RtAllocGuard guard;
 			bool mod1 = false, mod2 = false, mod3 = false;
-			REQUIRE(bridge.applyCommandToEngine(delCmd, *sound, pm, song, true, mod1));
+			REQUIRE(bridge.applyCommandToEngine(delCmd, *sound, pm, ctx->firmwareSong(), true, mod1));
 			REQUIRE(mod1);
-			REQUIRE(bridge.applyCommandToEngine(upsertCmd, *sound, pm, song, true, mod2));
+			REQUIRE(bridge.applyCommandToEngine(upsertCmd, *sound, pm, ctx->firmwareSong(), true, mod2));
 			REQUIRE(mod2);
-			REQUIRE(bridge.applyCommandToEngine(clearCmd, *sound, pm, song, true, mod3));
+			REQUIRE(bridge.applyCommandToEngine(clearCmd, *sound, pm, ctx->firmwareSong(), true, mod3));
 			REQUIRE(mod3);
 			bridge.publishSnapshot(pm, 1, 3, true);
 		}
@@ -670,4 +669,41 @@ TEST_CASE("PatchCableBridgeTest: 3-thread TSan concurrency (audio + UI + host wo
 	uiThread.join();
 	hostThread.join();
 	proc.releaseResources();
+}
+
+TEST_CASE("PatchCableBridgeTest: cable edit made against a pending preset survives releaseResources",
+          "[ws3][mod_matrix][state][preset_handoff]") {
+	using namespace deluge::vst;
+	const std::string vaXml = readFixtureXml("va_subtractive_lead.xml");
+	const uint32_t panDesc = paramOnlyDesc(params::LOCAL_PAN);
+	const uint32_t resDesc = paramOnlyDesc(params::LOCAL_LPF_RESONANCE);
+
+	// The host stops audio after a preset load and a cable edit, but before any processBlock() consumes either.
+	SynthProcessor proc;
+	proc.prepareToPlay(44100.0, 64);
+	REQUIRE(proc.loadDelugeXmlPreset(vaXml, "VA") == Error::NONE);
+	REQUIRE(proc.pushModCommand(PatchSource::RANDOM, panDesc, 420000000));
+	proc.releaseResources();
+
+	int32_t amount = 0;
+	SECTION("the engine has the edit once audio restarts") {
+		proc.prepareToPlay(44100.0, 64);
+		REQUIRE(hasCableInSnapshot(proc.getPatchCableBridge().readSnapshot(), PatchSource::RANDOM, panDesc, &amount));
+		REQUIRE(amount == 420000000);
+		proc.releaseResources();
+	}
+
+	SECTION("a second edit while stopped does not drop the first from saved state") {
+		REQUIRE(proc.pushModCommand(PatchSource::VELOCITY, resDesc, -310000000));
+		juce::MemoryBlock state;
+		proc.getStateInformation(state);
+
+		SynthProcessor reloaded;
+		reloaded.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+		const auto snap = reloaded.getPatchCableBridge().readSnapshot();
+		REQUIRE(hasCableInSnapshot(snap, PatchSource::VELOCITY, resDesc, &amount));
+		REQUIRE(amount == -310000000);
+		REQUIRE(hasCableInSnapshot(snap, PatchSource::RANDOM, panDesc, &amount));
+		REQUIRE(amount == 420000000);
+	}
 }

@@ -16,7 +16,7 @@
  */
 
 #include "modulation/params/param_manager.h"
-#include "hosted/hosted_slot.h"
+#include "hosted/hosted_slot.h" // DeluQ patch 0020
 #include "definitions_cxx.hpp"
 #include "gui/views/view.h"
 #include "memory/general_memory_allocator.h"

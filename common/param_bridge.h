@@ -76,10 +76,10 @@ public:
 
 	/// Reads dirty APVTS atomic params and applies changes to `sound`, `pm`, `ctx`, and `outputTrimLinear`.
 	/// Only parameters whose float value changed from `lastApplied_` are written, preserving exact XML `q31_t` values.
-	void applyDirtyParamsToEngine(VstSound& sound, ParamManagerForTimeline& pm, EngineContext& ctx, Song& song,
+	void applyDirtyParamsToEngine(VstSound& sound, ParamManagerForTimeline& pm, EngineContext& ctx,
 	                              bool& mpeEnabledOut, float& outputTrimDbOut, bool& arpBypassOut,
 	                              bool& stutterTriggerOut);
-	void applyDirtyParamsToEngine(VstSound& sound, ParamManagerForTimeline& pm, EngineContext& ctx, Song& song,
+	void applyDirtyParamsToEngine(VstSound& sound, ParamManagerForTimeline& pm, EngineContext& ctx,
 	                              bool& mpeEnabledOut, float& outputTrimDbOut, bool& arpBypassOut,
 	                              bool& stutterTriggerOut, bool& patchingInvalidatedOut);
 
@@ -179,7 +179,7 @@ public:
 		float outputTrimDb{0.0f};
 		float dryWet{1.0f};
 		bool masterBypass{false};
-	/// The song's reverb alone, wholly wet, for a return track: what comes in is the sum of the tracks' sends, at the
+	/// DeluQ: the song's reverb alone, wholly wet, for a return track: what comes in is the sum of the tracks' sends, at the
 	/// level of DeluQ's track files; 0 dB is a send of 50. None of the other stages run.
 	bool reverbReturn{false};
 		float wavefold{0.0f}; // 0..1

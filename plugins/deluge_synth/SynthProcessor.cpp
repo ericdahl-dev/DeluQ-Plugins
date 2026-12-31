@@ -27,6 +27,9 @@ namespace params = deluge::modulation::params;
 
 namespace {
 
+constexpr double kTicksPerBeat = 96.0;
+constexpr double kTickEpsilon = 1e-4; // absorbs rounding in the accumulated beat position, far below one sample
+
 std::string formatFirmwareBadge(const FirmwareVersion& fw) {
 	const auto v = fw.version();
 	std::ostringstream ss;
@@ -133,21 +136,15 @@ void swapSoundStateImpl(VstSound& src, VstSound& dst, ParamManagerForTimeline& s
 	dst.reassessRenderSkippingStatus(ms->addSoundFlags());
 }
 
-void destroyParsedPatchState(std::unique_ptr<ParsedPatchState> state) {
-	if (!state) {
-		return;
-	}
-	if (state->scratchCtx && state->sound) {
-		ScopedEngineContext scope(*state->scratchCtx);
-		Song* prevSong = currentSong;
-		currentSong = state->scratchSong.get();
-		state->sound->killAllVoices();
-		state->sound.reset();
-		currentSong = prevSong;
+} // namespace
+
+ParsedPatchState::~ParsedPatchState() {
+	if (scratchCtx && sound) {
+		ScopedEngineContext scope(*scratchCtx);
+		sound->killAllVoices();
+		sound.reset();
 	}
 }
-
-} // namespace
 
 SynthProcessor::SynthProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
@@ -163,14 +160,10 @@ SynthProcessor::SynthProcessor()
 	ctx_->reverb.setHPF(0.0f);
 	ctx_->reverb.setLPF(1.0f);
 
-	song_ = std::make_unique<Song>(ctx_->song);
 	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		sound_ = std::make_unique<VstSound>();
 		initializeDefaultPatchOnAudioState();
-		currentSong = prevSong;
 	}
 
 	midiScratch_.reserve(BlockResampler::kMaxMidiEvents);
@@ -185,18 +178,12 @@ SynthProcessor::SynthProcessor()
 SynthProcessor::~SynthProcessor() {
 	cancelPendingUpdate();
 	stopTimer();
-	if (auto* pending = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel)) {
-		destroyParsedPatchState(std::unique_ptr<ParsedPatchState>(pending));
-	}
-	drainRetiredSnapshots();
+	presetHandoff_.clear();
 	patchCableBridge_.drainRetiredNodes();
 	if (ctx_ && sound_) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		sound_->killAllVoices();
 		sound_.reset();
-		currentSong = prevSong;
 	}
 	liveAudioBank_.reset();
 }
@@ -212,7 +199,8 @@ void SynthProcessor::initializeDefaultPatchOnAudioState() {
 	paramManager_.ensureExpressionParamSetExists();
 
 	ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), song_.get(), sound_.get(), nullptr,
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx_->firmwareSong(), sound_.get(),
+	                                                          nullptr,
 	                                                          &paramManager_);
 	auto* pcs = paramManager_.getPatchCableSet();
 	pcs->setupPatching(ms->addParamCollectionAndId(pcs, paramManager_.getPatchCableSetSummary(), 0));
@@ -222,7 +210,7 @@ void SynthProcessor::initializeDefaultPatchOnAudioState() {
 	paramBridge_.snapshotFromEngine(*sound_, paramManager_, *ctx_, mpeEnabled_, outputTrimDb_, arpBypass_,
 	                                stutterTrigger_);
 	paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
-	cachedPatchXml_ = MemoryXMLSerializer::serializeSoundPatch(*sound_, paramManager_, song_.get());
+	cachedPatchXml_ = MemoryXMLSerializer::serializeSoundPatch(*sound_, paramManager_, *ctx_);
 	cachedPatchName_ = "Init Default Synth";
 	cachedFirmwareBadge_ = "c1.3.0";
 	cachedWarnings_.clear();
@@ -268,8 +256,6 @@ void SynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 
 	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		sound_->prepare();
 		ctx_->stutterer.prepare();
 		applyPendingPresetOnAudioThread();
@@ -284,7 +270,6 @@ void SynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 		(void)drainPendingModCommandsOnAudioThread();
 		publishDx7TelemetryFromSound();
 		updateTelemetryAtomics();
-		currentSong = prevSong;
 	}
 	drainRetiredSnapshots();
 
@@ -296,15 +281,15 @@ void SynthProcessor::releaseResources() {
 	isPrepared_.store(false, std::memory_order_release);
 	if (ctx_ && sound_) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
+		// Apply a waiting preset before draining cable commands: edits made since it was loaded carry its generation and
+		// would be discarded otherwise. This also means nothing is ever pending while unprepared.
+		applyPendingPresetOnAudioThread();
 		sound_->killAllVoices();
 		sound_->arpeggiator.reset();
 		drainPendingModCommandsOnAudioThread();
 		applyPendingDx7EditsOnAudioThread();
 		publishDx7TelemetryFromSound();
 		updateTelemetryAtomics();
-		currentSong = prevSong;
 	}
 	for (auto& b : sustainedNotes_) {
 		b.reset();
@@ -342,27 +327,7 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 
 	// Update transport sync
 	TransportSync::syncFromPlayHead(getPlayHead(), ctx_->transport);
-	if (ctx_->transport.isPlaying) {
-		const double ppq = ctx_->transport.ppqPosition;
-		// Allow for normal BlockResampler 64-sample internal chunking / resampler framing lead (up to ~256 internal
-		// samples) so steady-state callbacks at 48 kHz or odd block sizes never look like a backward seek, while capping
-		// well below a 1/16-note loop (0.25 beats) even at large host buffer sizes.
-		const double chunkLeadPpq =
-		    (256.0 / BlockResampler::kInternalSampleRate) * (ctx_->transport.bpm / 60.0);
-		const double resamplerJitterTolerancePpq = std::clamp(chunkLeadPpq, 0.02, 0.12);
-		const bool accumulatorInvalid = !std::isfinite(chunkPpqAccumulator_);
-		const bool transportStarted = !wasTransportPlaying_;
-		const bool jumpedBackward = (ppq + resamplerJitterTolerancePpq) < chunkPpqAccumulator_;
-		const bool jumpedForward = (ppq - chunkPpqAccumulator_) > 0.25;
-		if (accumulatorInvalid || transportStarted || jumpedBackward || jumpedForward) {
-			chunkPpqAccumulator_ = ppq;
-			lastSidechainSyncStep_ = -1;
-			lastArpSyncTick_ = -1;
-		}
-		wasTransportPlaying_ = true;
-	}
-	else {
-		wasTransportPlaying_ = false;
+	if (TransportSync::resyncChunkPosition(ctx_->transport, chunkPpqAccumulator_, wasTransportPlaying_)) {
 		lastSidechainSyncStep_ = -1;
 		lastArpSyncTick_ = -1;
 	}
@@ -397,8 +362,6 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 
 	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 
 		// Lock-free pending preset swap on audio thread
 		applyPendingPresetOnAudioThread();
@@ -415,7 +378,7 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 
 		// Apply dirty APVTS parameters (preserving XML q31_t for untouched params)
 		bool patchingInvalidated = false;
-		paramBridge_.applyDirtyParamsToEngine(*sound_, paramManager_, *ctx_, *song_, mpeEnabled_, outputTrimDb_,
+		paramBridge_.applyDirtyParamsToEngine(*sound_, paramManager_, *ctx_, mpeEnabled_, outputTrimDb_,
 		                                      arpBypass_, stutterTrigger_, patchingInvalidated);
 		if (paramBridge_.hasPendingModeSync()) {
 			scheduleSyncPollOnMessageThread();
@@ -426,7 +389,7 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 		const bool drainedPublished = drainPendingModCommandsOnAudioThread();
 		if (patchingInvalidated) {
 			ModelStackStorage msPatchStorage;
-			auto* msBase = setupModelStackWithThreeMainThingsButNoNoteRow(msPatchStorage.raw(), song_.get(),
+			auto* msBase = setupModelStackWithThreeMainThingsButNoNoteRow(msPatchStorage.raw(), &ctx_->firmwareSong(),
 			                                                              sound_.get(), nullptr, &paramManager_);
 			auto* pcs = paramManager_.getPatchCableSet();
 			pcs->setupPatching(msBase->addParamCollectionAndId(pcs, paramManager_.getPatchCableSetSummary(), 0));
@@ -448,7 +411,6 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 		publishDx7TelemetryFromSound();
 		updateTailLengthEstimate();
 
-		currentSong = prevSong;
 	}
 
 	// Compute stereo peak for UI meters
@@ -466,36 +428,46 @@ void SynthProcessor::internalChunkCallback(void* userData, std::span<const Stere
                                            std::span<StereoSample> outAudio,
                                            std::span<const BlockResampler::TimedMidiEvent> chunkEvents) {
 	auto* self = static_cast<SynthProcessor*>(userData);
-	// A note starts on its own sample: the chunk is rendered in pieces, cut where events lie, as DeluQ cuts its renders at the
-	// song's ticks. (Before, every event took effect at the start of its chunk of 64 samples, up to 1.4 ms early.)
+	// Render the chunk in pieces, cut at each MIDI event and at each song tick a synced arpeggiator can step on, so both
+	// take effect on their own sample. The firmware cuts its renders at ticks in the same way.
 	std::size_t from = 0;
 	while (from < outAudio.size()) {
-		std::size_t taken = 0;
-		while (taken < chunkEvents.size() && static_cast<std::size_t>(chunkEvents[taken].sampleOffset) <= from) {
-			++taken;
+		std::size_t due = 0;
+		while (due < chunkEvents.size() && static_cast<std::size_t>(chunkEvents[due].sampleOffset) <= from) {
+			++due;
 		}
-		const auto now = chunkEvents.first(taken);
-		chunkEvents = chunkEvents.subspan(taken);
-		std::size_t to = chunkEvents.empty()
-		                     ? outAudio.size()
-		                     : std::min(outAudio.size(), static_cast<std::size_t>(chunkEvents.front().sampleOffset));
-		// A synced arpeggiator steps on the song's ticks, so the pieces end there too.
-		if (self->ctx_->transport.isPlaying && self->sound_->arpSettings.mode != ArpMode::OFF
-		    && self->sound_->arpSettings.syncLevel != SYNC_LEVEL_NONE) {
-			const double ticks = self->chunkPpqAccumulator_ * 96.0;
-			const double samplesPerTick = BlockResampler::kInternalSampleRate * 60.0 / (self->ctx_->transport.bpm * 96.0);
-			const double left = std::ceil((std::floor(ticks + 1e-4) + 1.0 - ticks) * samplesPerTick - 1e-3);
-			to = std::min(to, from + static_cast<std::size_t>(std::max(left, 1.0)));
+		const auto dueEvents = chunkEvents.first(due);
+		chunkEvents = chunkEvents.subspan(due);
+		std::size_t to = outAudio.size();
+		if (!chunkEvents.empty()) {
+			to = std::min(to, static_cast<std::size_t>(chunkEvents.front().sampleOffset));
 		}
-		self->processInternalChunk(outAudio.subspan(from, to - from), now);
+		if (self->isArpSyncedToTransport()) {
+			to = std::min(to, from + self->samplesToNextTick());
+		}
+		self->processInternalChunk(outAudio.subspan(from, to - from), dueEvents);
 		from = to;
 	}
+}
+
+bool SynthProcessor::isArpSyncedToTransport() const noexcept {
+	return ctx_->transport.isPlaying && !arpBypass_ && sound_->arpSettings.mode != ArpMode::OFF
+	       && sound_->arpSettings.syncLevel != SYNC_LEVEL_NONE;
+}
+
+std::size_t SynthProcessor::samplesToNextTick() const noexcept {
+	const double ticks = chunkPpqAccumulator_ * kTicksPerBeat;
+	const double ticksLeft = std::floor(ticks + kTickEpsilon) + 1.0 - ticks;
+	const double samplesPerTick = BlockResampler::kInternalSampleRate * 60.0 / (ctx_->transport.bpm * kTicksPerBeat);
+	return static_cast<std::size_t>(std::clamp(std::ceil(ticksLeft * samplesPerTick - 1e-3), 1.0,
+	                                           static_cast<double>(BlockResampler::kInternalBlockSize)));
 }
 
 void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
                                           std::span<const BlockResampler::TimedMidiEvent> chunkEvents) {
 	ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), song_.get(), sound_.get(), nullptr,
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx_->firmwareSong(), sound_.get(),
+	                                                          nullptr,
 	                                                          &paramManager_);
 
 	// Respect Arp Bypass toggle without clobbering arpSettings.mode when bypassed
@@ -521,8 +493,8 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 	        : chunkPpqAccumulator_;
 	if (ctx_->transport.isPlaying && sound_->arpSettings.mode != ArpMode::OFF
 	    && sound_->arpSettings.syncLevel != SYNC_LEVEL_NONE) {
-		const int64_t tickNow = static_cast<int64_t>(chunkPpqAccumulator_ * 96.0 + 1e-4);
-		const int64_t nextChunkTick = static_cast<int64_t>(chunkEndPpq * 96.0 + 1e-4);
+		const int64_t tickNow = static_cast<int64_t>(chunkPpqAccumulator_ * kTicksPerBeat + kTickEpsilon);
+		const int64_t nextChunkTick = static_cast<int64_t>(chunkEndPpq * kTicksPerBeat + kTickEpsilon);
 		// Include tickNow when we haven't processed it yet (or jumped), and every new integer tick up to nextChunkTick - 1
 		// (or at least tickNow itself if the chunk stays inside the same fractional tick).
 		const int64_t startTick = (lastArpSyncTick_ < 0 || tickNow != lastArpSyncTick_) ? tickNow : (lastArpSyncTick_ + 1);
@@ -570,10 +542,15 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 	}
 
 	auto renderSpan = std::span<StereoSample>(ctx_->renderingMemory.data(), n);
+	// The engine keeps a new voice silent for its first render, to spread the CPU load on the hardware. That would delay
+	// every note by one piece, so mark the voices started above as already past it.
+	for (const auto& voice : sound_->voices()) {
+		voice->justCreated = true;
+	}
 	sound_->render(ms, renderSpan, ctx_->reverbMemory.data(), sideChainHitPending);
 
 	// 3. Explicit post-Sound::render Reverb step (§2.6)
-	// As the firmware's renderReverb() without ducking: 2^29 (it was twice that)
+	// The firmware's reverbOutputVolume in renderReverb() with no sidechain ducking: (2^29 >> 15) * (2^29 >> 14)
 	int32_t revAmpL = 1 << 29;
 	int32_t revAmpR = 1 << 29;
 	if (ctx_->reverbPan != 0) {
@@ -822,22 +799,17 @@ std::unique_ptr<ParsedPatchState> SynthProcessor::parseXmlToSnapshot(
 	}
 
 	snap->scratchCtx = std::make_unique<EngineContext>();
-	snap->scratchSong = std::make_unique<Song>(snap->scratchCtx->song);
 	if (snap->assetArchive != nullptr && !snap->assetArchive->assets.empty()) {
 		snap->audioBank = std::make_unique<EmbeddedAudioBank>();
 	}
 	{
 		ScopedEngineContext scope(*snap->scratchCtx);
-		Song* prevSong = currentSong;
-		currentSong = snap->scratchSong.get();
 		snap->sound = std::make_unique<VstSound>();
-		auto res = loadSoundPatchFromXml(innerSoundXml, *snap->scratchCtx, *snap->scratchSong, *snap->sound,
+		auto res = loadSoundPatchFromXml(innerSoundXml, *snap->scratchCtx, *snap->sound,
 		                                 snap->paramManager, false, snap->assetArchive.get(),
 		                                 snap->audioBank.get());
-		currentSong = prevSong;
 
 		if (res.error != Error::NONE) {
-			destroyParsedPatchState(std::move(snap));
 			return nullptr;
 		}
 		snap->warnings = std::move(res.warnings);
@@ -846,11 +818,8 @@ std::unique_ptr<ParsedPatchState> SynthProcessor::parseXmlToSnapshot(
 
 	if (snap->scratchCtx && snap->sound) {
 		ScopedEngineContext scope(*snap->scratchCtx);
-		Song* prevSong = currentSong;
-		currentSong = snap->scratchSong.get();
 		snap->sourceXml = MemoryXMLSerializer::serializeSoundPatch(*snap->sound, snap->paramManager,
-		                                                             snap->scratchSong.get());
-		currentSong = prevSong;
+		                                                             *snap->scratchCtx);
 	}
 	if (!patchName.empty()) {
 		snap->patchName.assign(patchName);
@@ -862,7 +831,8 @@ std::unique_ptr<ParsedPatchState> SynthProcessor::parseXmlToSnapshot(
 }
 
 void SynthProcessor::applySnapshotToLiveEngine(ParsedPatchState& snap) {
-	swapSoundStateImpl(*snap.sound, *sound_, snap.paramManager, paramManager_, *song_, liveAudioBank_, snap.audioBank);
+	swapSoundStateImpl(*snap.sound, *sound_, snap.paramManager, paramManager_, ctx_->firmwareSong(), liveAudioBank_,
+	                   snap.audioBank);
 
 	if (snap.hasWrapperMeta) {
 		mpeEnabled_ = snap.mpeEnabled;
@@ -916,28 +886,31 @@ void SynthProcessor::applySnapshotToLiveEngine(ParsedPatchState& snap) {
 }
 
 void SynthProcessor::applyPendingPresetOnAudioThread() {
-	ParsedPatchState* snap = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-	if (snap != nullptr) {
-		applySnapshotToLiveEngine(*snap);
-		appliedNotePatternSeq_ = snap->notePatternSeq;
-		// Push onto lock-free intrusive retired list (zero allocs, zero locks, unbounded).
-		ParsedPatchState* oldHead = retiredHead_.load(std::memory_order_relaxed);
-		do {
-			snap->nextRetired = oldHead;
-		} while (!retiredHead_.compare_exchange_weak(oldHead, snap, std::memory_order_release,
-		                                             std::memory_order_relaxed));
-	}
+	presetHandoff_.applyPending([this](ParsedPatchState& snap) {
+		applySnapshotToLiveEngine(snap);
+		appliedNotePatternSeq_ = snap.notePatternSeq;
+	});
 }
 
 void SynthProcessor::drainRetiredSnapshots() {
 	patchCableBridge_.drainRetiredNodes();
-	ParsedPatchState* list = retiredHead_.exchange(nullptr, std::memory_order_acquire);
-	while (list != nullptr) {
-		ParsedPatchState* next = list->nextRetired;
-		list->nextRetired = nullptr;
-		destroyParsedPatchState(std::unique_ptr<ParsedPatchState>(list));
-		list = next;
+	presetHandoff_.reclaim();
+}
+
+void SynthProcessor::handOffPreset(std::unique_ptr<ParsedPatchState> snap) {
+	presetHandoff_.publish(std::move(snap));
+	if (isPrepared_.load(std::memory_order_acquire)) {
+		scheduleSyncPollOnMessageThread();
+		return;
 	}
+	// No audio thread is running (e.g. offline test / suspended host), so apply it here.
+	patchCableBridge_.clearPendingCommandsOnConsumer();
+	{
+		ScopedEngineContext scope(*ctx_);
+		applyPendingPresetOnAudioThread();
+	}
+	drainRetiredSnapshots();
+	paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
 }
 
 void SynthProcessor::handleAsyncUpdate() {
@@ -949,7 +922,7 @@ void SynthProcessor::handleAsyncUpdate() {
 
 void SynthProcessor::timerCallback() {
 	drainRetiredSnapshots();
-	if (pendingPreset_.load(std::memory_order_acquire) != nullptr) {
+	if (presetHandoff_.hasPending()) {
 		return;
 	}
 	if (paramBridge_.isSyncingFromPreset()) {
@@ -959,8 +932,8 @@ void SynthProcessor::timerCallback() {
 		paramBridge_.syncModeFiltersToApvtsOnMessageThread(apvts_);
 	}
 	if (!paramBridge_.isSyncingFromPreset() && !paramBridge_.hasPendingModeSync()
-	    && pendingPreset_.load(std::memory_order_acquire) == nullptr
-	    && retiredHead_.load(std::memory_order_acquire) == nullptr
+	    && !presetHandoff_.hasPending()
+	    && !presetHandoff_.hasRetired()
 	    && patchCableBridge_.retiredNodeCountApprox() == 0u) {
 		stopTimer();
 	}
@@ -983,19 +956,9 @@ void SynthProcessor::scheduleSyncPollOnMessageThread() {
 
 void SynthProcessor::flushPendingPresetForTesting() {
 	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
-	ParsedPatchState* snap = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-	if (snap != nullptr) {
-		if (!isPrepared_.load(std::memory_order_acquire)) {
-			patchCableBridge_.clearPendingCommandsOnConsumer();
-		}
-		std::unique_ptr<ParsedPatchState> pPtr(snap);
+	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
-		applySnapshotToLiveEngine(*pPtr);
-		appliedNotePatternSeq_ = pPtr->notePatternSeq;
-		currentSong = prevSong;
-		destroyParsedPatchState(std::move(pPtr));
+		applyPendingPresetOnAudioThread();
 	}
 	drainRetiredSnapshots();
 	paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
@@ -1018,7 +981,7 @@ Error SynthProcessor::loadDelugeState(std::string_view xml, std::shared_ptr<cons
 #if DELUQ_PLUGIN
 	// The Deluge's own synths have a plugin of their own, by another developer; what plays here goes on
 	if (!snap->sound || !snap->sound->hosted_) {
-		destroyParsedPatchState(std::move(snap));
+		snap.reset();
 		std::lock_guard<std::mutex> lock(stateSnapshotMutex_);
 		lastErrorText_ = deluq::kNotOurs;
 		return Error::FILE_UNSUPPORTED;
@@ -1082,30 +1045,7 @@ Error SynthProcessor::loadDelugeState(std::string_view xml, std::shared_ptr<cons
 		pendingReverbLpf_ = snap->reverbLpf;
 	}
 
-	ParsedPatchState* prev = pendingPreset_.exchange(snap.release(), std::memory_order_acq_rel);
-	if (prev != nullptr) {
-		destroyParsedPatchState(std::unique_ptr<ParsedPatchState>(prev));
-	}
-
-	// If audio is not running (e.g. offline test / suspended host), apply immediately while holding nonRtStateMutex_
-	if (!isPrepared_.load(std::memory_order_acquire)) {
-		patchCableBridge_.clearPendingCommandsOnConsumer();
-		ParsedPatchState* unconsumed = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-		if (unconsumed != nullptr) {
-			std::unique_ptr<ParsedPatchState> pPtr(unconsumed);
-			ScopedEngineContext scope(*ctx_);
-			Song* prevSong = currentSong;
-			currentSong = song_.get();
-			applySnapshotToLiveEngine(*pPtr);
-			appliedNotePatternSeq_ = pPtr->notePatternSeq;
-			currentSong = prevSong;
-			destroyParsedPatchState(std::move(pPtr));
-		}
-		paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
-	}
-	else {
-		scheduleSyncPollOnMessageThread();
-	}
+	handOffPreset(std::move(snap));
 	return Error::NONE;
 }
 
@@ -1114,11 +1054,8 @@ void SynthProcessor::resetToInitPatch() {
 	drainRetiredSnapshots();
 	auto snap = std::make_unique<ParsedPatchState>();
 	snap->scratchCtx = std::make_unique<EngineContext>();
-	snap->scratchSong = std::make_unique<Song>(snap->scratchCtx->song);
 	{
 		ScopedEngineContext scope(*snap->scratchCtx);
-		Song* prevSong = currentSong;
-		currentSong = snap->scratchSong.get();
 		snap->sound = std::make_unique<VstSound>();
 		snap->paramManager.setupWithPatching();
 		VstSound::initParams(&snap->paramManager);
@@ -1126,15 +1063,14 @@ void SynthProcessor::resetToInitPatch() {
 		snap->sound->arpSettings.mode = ArpMode::OFF;
 		snap->paramManager.ensureExpressionParamSetExists();
 		ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), snap->scratchSong.get(),
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &snap->scratchCtx->firmwareSong(),
 		                                                          snap->sound.get(), nullptr, &snap->paramManager);
 		auto* pcs = snap->paramManager.getPatchCableSet();
 		pcs->setupPatching(ms->addParamCollectionAndId(pcs, snap->paramManager.getPatchCableSetSummary(), 0));
 		snap->sound->patcher.performInitialPatching(*snap->sound, snap->paramManager);
 		snap->sound->reassessRenderSkippingStatus(ms->addSoundFlags());
 		snap->sourceXml = MemoryXMLSerializer::serializeSoundPatch(*snap->sound, snap->paramManager,
-		                                                             snap->scratchSong.get());
-		currentSong = prevSong;
+		                                                             *snap->scratchCtx);
 	}
 	snap->patchName = "Init Default Synth";
 	snap->firmwareVersionText = "c1.3.0";
@@ -1184,28 +1120,7 @@ void SynthProcessor::resetToInitPatch() {
 		pendingWrapperMeta_ = false;
 	}
 
-	ParsedPatchState* prev = pendingPreset_.exchange(snap.release(), std::memory_order_acq_rel);
-	if (prev != nullptr) {
-		destroyParsedPatchState(std::unique_ptr<ParsedPatchState>(prev));
-	}
-	if (!isPrepared_.load(std::memory_order_acquire)) {
-		patchCableBridge_.clearPendingCommandsOnConsumer();
-		ParsedPatchState* unconsumed = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-		if (unconsumed != nullptr) {
-			std::unique_ptr<ParsedPatchState> pPtr(unconsumed);
-			ScopedEngineContext scope(*ctx_);
-			Song* prevSong = currentSong;
-			currentSong = song_.get();
-			applySnapshotToLiveEngine(*pPtr);
-			appliedNotePatternSeq_ = pPtr->notePatternSeq;
-			currentSong = prevSong;
-			destroyParsedPatchState(std::move(pPtr));
-		}
-		paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
-	}
-	else {
-		scheduleSyncPollOnMessageThread();
-	}
+	handOffPreset(std::move(snap));
 }
 
 std::string SynthProcessor::exportDelugeXmlPreset() {
@@ -1238,19 +1153,15 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 		return baseXml;
 	}
 	auto tmpCtx = std::make_unique<EngineContext>();
-	auto tmpSong = std::make_unique<Song>(tmpCtx->song);
 	ScopedEngineContext scope(*tmpCtx);
-	Song* prevSong = currentSong;
-	currentSong = tmpSong.get();
 	auto tmpSound = std::make_unique<VstSound>();
 	ParamManagerForTimeline tmpPm;
 	// Export needs only XML structure + parameter values; skipping embedded WAV/AIFF decoding and wavetable FFTs
 	// avoids multi-hundred-millisecond work on every DAW auto-save while preserving fileName and zone metadata.
-	auto res = loadSoundPatchFromXml(baseXml, *tmpCtx, *tmpSong, *tmpSound, tmpPm, true, nullptr, nullptr);
+	auto res = loadSoundPatchFromXml(baseXml, *tmpCtx, *tmpSound, tmpPm, true, nullptr, nullptr);
 	if (res.error != Error::NONE) {
 		tmpSound->killAllVoices();
 		tmpSound.reset();
-		currentSong = prevSong;
 		return baseXml;
 	}
 	if (!paramBridge_.isSyncingFromPreset()) {
@@ -1266,7 +1177,7 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 		float dummyTrim = trimNow;
 		bool dummyArp = arpBypassNow;
 		bool dummyStut = false;
-		tmpBridge.applyDirtyParamsToEngine(*tmpSound, tmpPm, *tmpCtx, *tmpSong, dummyMpe, dummyTrim, dummyArp, dummyStut);
+		tmpBridge.applyDirtyParamsToEngine(*tmpSound, tmpPm, *tmpCtx, dummyMpe, dummyTrim, dummyArp, dummyStut);
 	}
 
 	if (notePatternDirty) {
@@ -1308,7 +1219,8 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 			dst.initAmount(std::clamp<int32_t>(src.amountQ31, -1073741824, 1073741824));
 		}
 		ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), tmpSong.get(), tmpSound.get(),
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &tmpCtx->firmwareSong(),
+		                                                          tmpSound.get(),
 		                                                          nullptr, &tmpPm);
 		auto* msPatch = ms->addParamCollectionAndId(pcs, tmpPm.getPatchCableSetSummary(), 0);
 		pcs->setupPatching(msPatch);
@@ -1316,32 +1228,15 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 		tmpSound->reassessRenderSkippingStatus(ms->addSoundFlags());
 	}
 
-	std::string outXml = MemoryXMLSerializer::serializeSoundPatch(*tmpSound, tmpPm, tmpSong.get());
+	std::string outXml = MemoryXMLSerializer::serializeSoundPatch(*tmpSound, tmpPm, *tmpCtx);
 	tmpSound->killAllVoices();
 	tmpSound.reset();
-	currentSong = prevSong;
 	return outXml;
 }
 
 void SynthProcessor::getStateInformation(juce::MemoryBlock& destData) {
 	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
 	drainRetiredSnapshots();
-	if (pendingPreset_.load(std::memory_order_acquire) != nullptr
-	    && !isPrepared_.load(std::memory_order_acquire)) {
-		patchCableBridge_.clearPendingCommandsOnConsumer();
-		ParsedPatchState* snap = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-		if (snap != nullptr) {
-			std::unique_ptr<ParsedPatchState> pPtr(snap);
-			ScopedEngineContext scope(*ctx_);
-			Song* prevSong = currentSong;
-			currentSong = song_.get();
-			applySnapshotToLiveEngine(*pPtr);
-			appliedNotePatternSeq_ = pPtr->notePatternSeq;
-			currentSong = prevSong;
-			destroyParsedPatchState(std::move(pPtr));
-		}
-		paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
-	}
 
 	std::string patchNameCopy;
 	std::string baseXmlCopy;
@@ -1361,7 +1256,7 @@ void SynthProcessor::getStateInformation(juce::MemoryBlock& destData) {
 		archiveCopy = cachedAssetArchive_;
 		patchNameCopy = cachedPatchName_;
 		baseXmlCopy = cachedPatchXml_;
-		usePendingMeta = (pendingPreset_.load(std::memory_order_acquire) != nullptr
+		usePendingMeta = (presetHandoff_.hasPending()
 		                  || paramBridge_.isSyncingFromPreset())
 		                 && pendingWrapperMeta_;
 		if (usePendingMeta) {
@@ -1403,7 +1298,7 @@ void SynthProcessor::getStateInformation(juce::MemoryBlock& destData) {
 			const auto effSnap = buildEffectiveSnapshotLocked();
 			hasPendingEdits = hasPendingEdits || notePatternModified_ || effSnap.hasLocalEdits;
 		}
-		if (pendingPreset_.load(std::memory_order_acquire) != nullptr && !hasPendingEdits) {
+		if (presetHandoff_.hasPending() && !hasPendingEdits) {
 			soundXml = baseXmlCopy;
 		}
 		else {
@@ -1554,7 +1449,8 @@ bool SynthProcessor::drainPendingModCommandsOnAudioThread() {
 			continue;
 		}
 		bool didModify = false;
-		(void)patchCableBridge_.applyCommandToEngine(cmd, *sound_, paramManager_, *song_, false, didModify);
+		(void)patchCableBridge_.applyCommandToEngine(cmd, *sound_, paramManager_, ctx_->firmwareSong(), false,
+		                                             didModify);
 		if (didModify) {
 			anyModified = true;
 			hasLocalPatchCableEdits_ = true;
@@ -1564,7 +1460,8 @@ bool SynthProcessor::drainPendingModCommandsOnAudioThread() {
 	}
 	if (anyModified) {
 		ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), song_.get(), sound_.get(), nullptr,
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx_->firmwareSong(), sound_.get(),
+		                                                          nullptr,
 		                                                          &paramManager_);
 		auto* pcs = paramManager_.getPatchCableSet();
 		pcs->setupPatching(ms->addParamCollectionAndId(pcs, paramManager_.getPatchCableSetSummary(), 0));
@@ -1624,11 +1521,7 @@ bool SynthProcessor::pushModCommand(PatchSource from, uint32_t destDescriptor, i
 	if (!isPrepared_.load(std::memory_order_acquire)) {
 		// Offline mode: apply directly onto live engine under nonRtStateMutex_.
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 
-		// Ensure any pending preset swap is applied first
-		applyPendingPresetOnAudioThread();
 		for (std::size_t i = 0; i < PATTERN_MAX_BUFFER_SIZE; ++i) {
 			sound_->arpSettings.notePattern[i] = pendingNotePattern_[i].load(std::memory_order_relaxed);
 		}
@@ -1643,7 +1536,7 @@ bool SynthProcessor::pushModCommand(PatchSource from, uint32_t destDescriptor, i
 			cmd.seq = ++nextModCommandSeq_;
 		}
 		const bool ok =
-		    patchCableBridge_.applyCommandToEngine(cmd, *sound_, paramManager_, *song_, true, didModify);
+		    patchCableBridge_.applyCommandToEngine(cmd, *sound_, paramManager_, ctx_->firmwareSong(), true, didModify);
 		if (didModify) {
 			hasLocalPatchCableEdits_ = true;
 		}
@@ -1656,7 +1549,6 @@ bool SynthProcessor::pushModCommand(PatchSource from, uint32_t destDescriptor, i
 		}
 		publishDx7TelemetryFromSound();
 		updateTelemetryAtomics();
-		currentSong = prevSong;
 		return ok;
 	}
 
@@ -1724,9 +1616,6 @@ bool SynthProcessor::clearModForDestination(uint32_t destDescriptor) {
 
 	if (!isPrepared_.load(std::memory_order_acquire)) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
-		applyPendingPresetOnAudioThread();
 
 		bool didModify = false;
 		cmd.presetGen = livePresetGen_;
@@ -1735,7 +1624,7 @@ bool SynthProcessor::clearModForDestination(uint32_t destDescriptor) {
 			cmd.seq = ++nextModCommandSeq_;
 		}
 		const bool ok =
-		    patchCableBridge_.applyCommandToEngine(cmd, *sound_, paramManager_, *song_, true, didModify);
+		    patchCableBridge_.applyCommandToEngine(cmd, *sound_, paramManager_, ctx_->firmwareSong(), true, didModify);
 		if (didModify) {
 			hasLocalPatchCableEdits_ = true;
 		}
@@ -1748,7 +1637,6 @@ bool SynthProcessor::clearModForDestination(uint32_t destDescriptor) {
 		}
 		publishDx7TelemetryFromSound();
 		updateTelemetryAtomics();
-		currentSong = prevSong;
 		return ok;
 	}
 
@@ -2124,8 +2012,6 @@ void SynthProcessor::setDx7EngineMode(int sourceIndex, uint8_t engineMode) {
 	dx7PendingSeq_[static_cast<std::size_t>(idx)].fetch_add(1u, std::memory_order_release);
 	if (!isPrepared_.load(std::memory_order_acquire)) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		applyPendingPresetOnAudioThread();
 		for (std::size_t i = 0; i < PATTERN_MAX_BUFFER_SIZE; ++i) {
 			sound_->arpSettings.notePattern[i] = pendingNotePattern_[i].load(std::memory_order_relaxed);
@@ -2133,7 +2019,6 @@ void SynthProcessor::setDx7EngineMode(int sourceIndex, uint8_t engineMode) {
 		appliedNotePatternSeq_ = notePatternPendingSeq_.load(std::memory_order_acquire);
 		applyPendingDx7EditsOnAudioThread();
 		publishDx7TelemetryFromSound();
-		currentSong = prevSong;
 	}
 }
 
@@ -2158,8 +2043,6 @@ void SynthProcessor::setDx7OpMask(int sourceIndex, uint8_t opMask6Bits) {
 	dx7PendingSeq_[static_cast<std::size_t>(idx)].fetch_add(1u, std::memory_order_release);
 	if (!isPrepared_.load(std::memory_order_acquire)) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		applyPendingPresetOnAudioThread();
 		for (std::size_t i = 0; i < PATTERN_MAX_BUFFER_SIZE; ++i) {
 			sound_->arpSettings.notePattern[i] = pendingNotePattern_[i].load(std::memory_order_relaxed);
@@ -2167,7 +2050,6 @@ void SynthProcessor::setDx7OpMask(int sourceIndex, uint8_t opMask6Bits) {
 		appliedNotePatternSeq_ = notePatternPendingSeq_.load(std::memory_order_acquire);
 		applyPendingDx7EditsOnAudioThread();
 		publishDx7TelemetryFromSound();
-		currentSong = prevSong;
 	}
 }
 
@@ -2192,8 +2074,6 @@ void SynthProcessor::setDx7Feedback(int sourceIndex, uint8_t feedback0To7) {
 	dx7PendingSeq_[static_cast<std::size_t>(idx)].fetch_add(1u, std::memory_order_release);
 	if (!isPrepared_.load(std::memory_order_acquire)) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		applyPendingPresetOnAudioThread();
 		for (std::size_t i = 0; i < PATTERN_MAX_BUFFER_SIZE; ++i) {
 			sound_->arpSettings.notePattern[i] = pendingNotePattern_[i].load(std::memory_order_relaxed);
@@ -2201,7 +2081,6 @@ void SynthProcessor::setDx7Feedback(int sourceIndex, uint8_t feedback0To7) {
 		appliedNotePatternSeq_ = notePatternPendingSeq_.load(std::memory_order_acquire);
 		applyPendingDx7EditsOnAudioThread();
 		publishDx7TelemetryFromSound();
-		currentSong = prevSong;
 	}
 }
 

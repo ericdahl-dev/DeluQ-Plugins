@@ -4,8 +4,8 @@
 
 - **Upstream repository:** `DelugeFirmware` (Synthstrom Audible)
 - **Base branch:** `upstream/release/1.3`
-- **Base commit SHA:** `631805445ea8b9ce4f722a7890d69318f221df5f`
-- **Base release tag:** `v1.3.0` (`156500e7c4b756840bd4b116e70a3b27c27d64bb`) + 16 maintenance commits on `release/1.3` (notably `e567c1c9` in `src/deluge/modulation/arpeggiator.cpp`)
+- **Base commit SHA:** `7403ae91a8c9ee5784035c82c90bcbb7cef57391`
+- **Base release tag:** `v1.3.0` (`156500e7c4b756840bd4b116e70a3b27c27d64bb`) + the maintenance commits on `release/1.3` up to 2026-12-29 (notably `e567c1c9` in `src/deluge/modulation/arpeggiator.cpp` and `7403ae91a`, which releases envelopes 3 and 4 on note-off)
 - **License:** `GPL-3.0-or-later` (see `LICENSE`)
 
 Extracted files and exact source path mappings are tracked in `engine/upstream-manifest.txt`.
@@ -36,7 +36,7 @@ All third-party dependencies are fetched via CMake `FetchContent` using immutabl
    ```
 2. Diff only the extracted engine paths against the recorded base commit:
    ```bash
-   git -C ../DelugeFirmware diff 631805445ea8b9ce4f722a7890d69318f221df5f..upstream/release/1.3 -- \
+   git -C ../DelugeFirmware diff 7403ae91a8c9ee5784035c82c90bcbb7cef57391..upstream/release/1.3 -- \
      $(sed '/^#/d;/^$/d' engine/upstream-manifest.txt)
    ```
 3. Review each upstream hunk for:
@@ -57,3 +57,21 @@ To support native Windows builds (`clang-cl` / UCRT) cleanly alongside Linux/mac
 - `storage/DX7Cartridge.h`: added `#include <array>` and `#include <cstddef>` for `std::array` and `std::byte`.
 - `util/d_stringbuf.h`: added `#include <cctype>` and qualified `std::isspace(static_cast<unsigned char>(...))` (fixes missing UCRT header and negative-`char` UB).
 - `dsp/oscillators/basic_waves.cpp`, `dsp/oscillators/oscillator.cpp`, & `processing/vector_rendering_function.h`: replaced `std::pair<Argon<int32_t>, uint32_t>` return + `std::tie(...)` with a 16-byte-aligned `VectorWaveResult` struct + structured bindings (`[valueVec, nextPhase]`), fixing a clang-cl/MSVC ABI crash where `std::pair` collapsed `alignof(Argon<int32_t>)` from 16 to 8 and caused unaligned `movdqa` faults in unoptimized Debug builds.
+
+### Behavioural & Safety Adjustments in `engine/deluge/`
+
+These local edits change more than portability. Preserve them when porting upstream hunks to the same files.
+
+Embedded wavetable and sample playback (`74291df`):
+- `dsp/oscillators/oscillator.cpp`: renders `OscType::WAVETABLE` through the host-side `WaveTable`, using the `EngineContext` oscillator-sync buffer; outputs silence when no playable wavetable is loaded. `resetterDivideByPhaseIncrement` is now initialised.
+- `model/voice/voice.cpp`: uses `hasLoopEndPoint` instead of `loopEndPlaybackAtByte`; renders stereo samples into `EngineContext::stereoSampleTempBuffer`; passes the loop type to `attemptLateSampleStart`; unassigns voices with a missing or unplayable sample; and guards the auto-release and sample-cache maths against zero divisors.
+- `model/voice/voice_unison_part_source.cpp`: clears `active` on an additional path and handles a zero note length.
+- `processing/sound/sound.cpp`: when the unison count is reduced, unassigns every removed unison part rather than repeatedly unassigning the first.
+- `processing/source.{h,cpp}`: `renderInStereo` takes an `AudioFileHolder*` instead of a `SampleHolder*`.
+
+High-pass ladder filter, from DelugeFirmware `main` (`794d09c6a`, #5538), not in `release/1.3`:
+- `dsp/filter/hpladder.{h,cpp}`: with FM (morph), the cutoff no longer goes below 0, and a 10 Hz high-pass takes out the offset that the FM leaves. Drop this when `release/1.3` has it.
+
+Arpeggiator (`4a3e8a5`):
+- `modulation/arpeggiator.cpp`: clamps the rhythm index to `kMaxPresetArpRhythm` before reading `arpRhythmPatterns`.
+- `modulation/arpeggiator.h`: adds the read-only `getCurrentSequenceStepIndex()` getter for UI telemetry.

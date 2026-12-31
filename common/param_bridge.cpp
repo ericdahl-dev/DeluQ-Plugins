@@ -637,17 +637,18 @@ void SynthParamBridge::bind(juce::AudioProcessorValueTreeState& apvts) {
 }
 
 void SynthParamBridge::applyDirtyParamsToEngine(VstSound& sound, ParamManagerForTimeline& pm, EngineContext& ctx,
-                                                Song& song, bool& mpeEnabledOut, float& outputTrimDbOut,
+                                                bool& mpeEnabledOut, float& outputTrimDbOut,
                                                 bool& arpBypassOut, bool& stutterTriggerOut) {
 	bool ignored = false;
-	applyDirtyParamsToEngine(sound, pm, ctx, song, mpeEnabledOut, outputTrimDbOut, arpBypassOut, stutterTriggerOut,
+	applyDirtyParamsToEngine(sound, pm, ctx, mpeEnabledOut, outputTrimDbOut, arpBypassOut, stutterTriggerOut,
 	                         ignored);
 }
 
 void SynthParamBridge::applyDirtyParamsToEngine(VstSound& sound, ParamManagerForTimeline& pm, EngineContext& ctx,
-                                                Song& song, bool& mpeEnabledOut, float& outputTrimDbOut,
+                                                bool& mpeEnabledOut, float& outputTrimDbOut,
                                                 bool& arpBypassOut, bool& stutterTriggerOut,
                                                 bool& patchingInvalidatedOut) {
+	Song& song = ctx.firmwareSong();
 	patchingInvalidatedOut = false;
 	const uint64_t targetGen = presetGeneration_.load(std::memory_order_acquire);
 	const uint64_t syncedGen = syncedGeneration_.load(std::memory_order_acquire);
