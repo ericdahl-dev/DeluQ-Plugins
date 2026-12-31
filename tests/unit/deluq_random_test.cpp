@@ -7,10 +7,10 @@
 #include "host_shim/xml_memory_io.h"
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <random>
-#include <set>
 #include <sstream>
 #include <thread>
 
@@ -80,8 +80,8 @@ public:
 		down_ = {};
 		pedal_ = {};
 	}
-	/// Ends each note as a player would, and gives how loud it still is after `seconds`.
-	float quiet(double seconds) {
+	/// Ends each note as a player would, one release for a key however often it was begun, and gives the peak of each second after that.
+	std::vector<float> tail(int seconds) {
 		juce::AudioBuffer<float> audio(2, frames_);
 		juce::MidiBuffer midi;
 		for (int channel = 0; channel < 16; channel++) {
@@ -95,14 +95,15 @@ public:
 			}
 			midi.addEvent(juce::MidiMessage::pitchWheel(channel + 1, 8192), 0);
 		}
-		float peak = 0;
+		std::vector<float> peaks(static_cast<size_t>(seconds));
 		for (double at = 0; at < seconds; at += frames_ / rate_) {
 			audio.clear();
 			plugin_.processBlock(audio, midi);
 			midi.clear();
-			peak = at > seconds - 1 ? std::max(peak, audio.getMagnitude(0, frames_)) : 0;
+			float& peak = peaks[size_t(at)];
+			peak = std::max(peak, audio.getMagnitude(0, frames_));
 		}
-		return peak;
+		return peaks;
 	}
 	void finish() {
 		stop_ = true;
@@ -118,18 +119,14 @@ private:
 		while (!stop_) {
 			midi.clear();
 			int const frames = dice_(4) == 0 ? 1 + dice_(frames_) : frames_; // a host may give less than it said
-			std::set<int> begun;
 			for (int i = dice_(2048) < std::max(2 * frames, 64) ? dice_(8) : 0; i > 0; i--) { // a player's flood, in small blocks too
-				int const channel = dice_(8) == 0 ? dice_(16) : 0, note = 30 + dice_(60), at = dice_(frames);
+				int const channel = dice_(8) == 0 ? dice_(16) : 0, at = dice_(frames);
+				int const note = dice_(4) == 0 ? newest_ : 30 + dice_(60); // often the newest key again, held or not, on this channel or another
 				switch (dice_(6)) {
 				case 0:
 				case 1:
-					// Not one that is down already: MINI counts it twice, and one note-off then leaves it sounding (DeluQ's to cure)
-					if (std::ranges::any_of(down_, [&](auto const& keys) { return keys[size_t(note)]; }) || !begun.insert(note).second) {
-						break;
-					}
 					midi.addEvent(juce::MidiMessage::noteOn(channel + 1, note, juce::uint8(1 + dice_(127))), at);
-					last_[size_t(channel)] = note;
+					last_[size_t(channel)] = newest_ = note;
 					break;
 				case 2:
 				case 3:
@@ -180,6 +177,7 @@ private:
 	std::array<std::array<bool, 128>, 16> down_{};
 	std::array<bool, 16> pedal_{};
 	std::array<int, 16> last_{};
+	int newest_ = 60;
 };
 } // namespace
 
@@ -300,10 +298,19 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 		if (model.synth() == 0) { // FM1-8P's RELEASE goes to 32 s, which isn't silent after four minutes
 			turn(plugin, 5, 0);
 		}
-		float const left = audio.quiet(90);
-		INFO("left " << left);
-		if (model.synth() != 5) { // M24's plucked string can ring for ever with a long LENGTH: that is DeluQ's to cure
-			CHECK(left < 0.0001f);
+		auto const peaks = audio.tail(90);
+		float const minute = *std::max_element(peaks.begin() + 50, peaks.begin() + 60), end = *std::max_element(peaks.begin() + 80, peaks.end());
+		INFO("loudest from 50 to 60 s " << minute << ", from 80 to 90 s " << end);
+		if (std::getenv("DELUQ_RANDOM_STEPS") != nullptr) {
+			std::printf("seed %d: %s, peaks %g at first, %g around 55 s, %g around 85 s\n", seed, model.name().c_str(), peaks[0], minute, end);
+			std::fflush(stdout);
+		}
+		if (model.synth() == 5) { // a string of M24's may ring for minutes, but quietly, and never more
+			CHECK(minute < 0.05f);
+			CHECK(end <= std::max(minute, 0.0001f));
+		}
+		else {
+			CHECK(peaks.back() < 0.0001f);
 		}
 		plugin.releaseResources();
 		// Where the host moved MODEL last, the unset knobs' places follow once it has rested for half a second
