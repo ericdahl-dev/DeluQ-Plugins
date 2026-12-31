@@ -3,10 +3,6 @@
 #include <algorithm>
 #include <cmath>
 
-#ifndef DELUQ_VERSION
-#define DELUQ_VERSION "0"
-#endif
-
 namespace deluq {
 namespace {
 using At = Pen::At;

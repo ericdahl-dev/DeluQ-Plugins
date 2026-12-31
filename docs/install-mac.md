@@ -17,4 +17,6 @@ DelugeSynth and DelugeFX, another developer's plugins, and doesn't touch them.
 5. Put DeluQ on a MIDI track and play. Choose a synth at the top of its window and a preset beside it, or drop a DeluQ
    preset file on the window. Its eight controls are Knob 1 to Knob 8 in Live, for automation and mapping.
 
+Click About in DeluQ's window to see which version is playing and include that number when you report a problem.
+
 To remove it, delete the file from that folder.

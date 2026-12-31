@@ -361,6 +361,9 @@ TEST_CASE("DeluQ window: every text fits, can be read, and lies over no other", 
 	auto const check = [](Shop& shop, std::string const& what) {
 		auto const all = shop.texts();
 		REQUIRE(all.size() > 8);
+		if (shop.window().overlay().kind() == Overlay::Kind::About) {
+			CHECK(std::ranges::count(all, juce::String("Version " DELUQ_VERSION), &DrawnText::text) == 1);
+		}
 		int const synth = shop.model.synth();
 		for (auto const& text : all) {
 			for (auto const letter : text.text) { // else it would be drawn with whatever font the computer has
