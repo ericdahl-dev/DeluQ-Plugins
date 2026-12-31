@@ -127,6 +127,9 @@ public:
 	/// Message-thread sync: pushes `pendingPresetValue` to APVTS under an `isSyncingFromPreset_` guard.
 	void syncSnapshotToApvtsOnMessageThread(juce::AudioProcessorValueTreeState& apvts);
 
+	/// For the same export bridges: takes the filter modes from the host, whatever going into or out of FM made of them.
+	void applyFilterModes(Sound& sound, const SynthParamBridge* behind = nullptr) const noexcept;
+
 	/// For single-threaded temporary export bridges: establishes baseline from `snapshotFromEngine` and
 	/// compares live APVTS values directly against `pendingPresetValue` without mutating host parameters.
 	/// While the host's parameters are behind a loaded preset, pass the live bridge: only what was edited since then counts.

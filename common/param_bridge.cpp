@@ -157,6 +157,53 @@ int oscTypeToChoiceIndex(OscType t) noexcept {
 	return std::clamp(raw, 0, kOscTypeChoices.size() - 1);
 }
 
+/// The firmware does this when the arpeggiator is switched on or off, or the notes it plays would never end. The arpeggiator
+/// goes first, or a mono sound goes back to a key that is still held.
+void letGoOfAllNotes(Sound& sound, ModelStackWithThreeMainThings* modelStack) {
+	sound.getArp()->reset();
+	sound.allNotesOff(modelStack, sound.getArp());
+}
+
+/// Arp bypass is the plugin's own: the keys stay held, so the arpeggiator goes on with them afterwards. Its notes end, and
+/// the keys sound as themselves instead of as what the arpeggiator last made of them.
+void switchArpBypass(VstSound& sound, ModelStackWithThreeMainThings* modelStack, bool isBypassed) {
+	for (const auto& voice : sound.voices()) {
+		if (voice->envelopes[0].state < EnvelopeStage::RELEASE) {
+			voice->noteOff(modelStack->addSoundFlags());
+		}
+	}
+	auto& arpeggiator = sound.arpeggiator;
+	arpeggiator.active_note.resetPostArpArrays();
+	arpeggiator.active_note.velocity = 0;
+	arpeggiator.glideNoteCodeCurrentlyOnPostArp.fill(ARP_NOTE_NONE);
+	for (int32_t i = 0; isBypassed && i < arpeggiator.notes.getNumElements(); ++i) {
+		auto& key = *static_cast<ArpNote*>(arpeggiator.notes.getElementAddress(i));
+		key.resetPostArpArrays();
+		key.noteCodeOnPostArp[0] = key.inputCharacteristics[util::to_underlying(MIDICharacteristic::NOTE)];
+		key.noteStatus[0] = ArpNoteStatus::PENDING;
+	}
+}
+
+/// Gives part `u` of the notes that sound now a place to start from. Sound::setNumUnison() does so for samples only, and
+/// leaves the others with whatever is in memory. A DX7 part waits for the next note.
+void startUnisonPart(Sound& sound, int32_t u) {
+	for (const auto& voice : sound.voices()) {
+		auto& next = voice->unisonParts[static_cast<std::size_t>(u)];
+		const auto& last = voice->unisonParts[static_cast<std::size_t>(u - 1)];
+		for (int32_t m = 0; m < kNumModulators; ++m) {
+			next.modulatorPhase[m] = last.modulatorPhase[m];
+			next.modulatorFeedback[m] = last.modulatorFeedback[m];
+		}
+		for (int32_t s = 0; s < kNumSources; ++s) {
+			const OscType type = sound.sources[s].oscType;
+			const bool needsVoice = sound.synthMode != SynthMode::FM && (type == OscType::SAMPLE || type == OscType::DX7);
+			next.sources[s].active = !needsVoice && last.sources[s].active;
+			next.sources[s].oscPos = last.sources[s].oscPos;
+			next.sources[s].carrierFeedback = last.sources[s].carrierFeedback;
+		}
+	}
+}
+
 OscType choiceIndexToOscType(int idx) noexcept {
 	return static_cast<OscType>(std::clamp(idx, 0, kOscTypeChoices.size() - 1));
 }
@@ -861,7 +908,13 @@ void SynthParamBridge::applyDirtyParamsToEngine(VstSound& sound, ParamManagerFor
 		else if (id == "unison_num") {
 			ModelStackStorage msStorage;
 			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
-			sound.setNumUnison(std::clamp(intVal, 1, kMaxNumVoicesUnison), ms->addSoundFlags());
+			const int32_t next = std::clamp(intVal, 1, kMaxNumVoicesUnison);
+			// One part at a time, as the knob on the hardware goes: Sound::setNumUnison() starts only one more
+			while (sound.numUnison < next) {
+				startUnisonPart(sound, sound.numUnison);
+				sound.setNumUnison(sound.numUnison + 1, ms->addSoundFlags());
+			}
+			sound.setNumUnison(next, ms->addSoundFlags());
 		}
 		else if (id == "unison_detune") {
 			ModelStackStorage msStorage;
@@ -916,13 +969,20 @@ void SynthParamBridge::applyDirtyParamsToEngine(VstSound& sound, ParamManagerFor
 				arpBypassOut = nextBypass;
 				ModelStackStorage msStorage;
 				auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
+				if (sound.arpSettings.mode != ArpMode::OFF) {
+					switchArpBypass(sound, ms, nextBypass);
+				}
 				sound.reassessRenderSkippingStatus(ms->addSoundFlags());
 			}
 		}
 		else if (id == "arp_mode") {
-			sound.arpSettings.mode = (intVal != 0) ? ArpMode::ARP : ArpMode::OFF;
+			const ArpMode mode = (intVal != 0) ? ArpMode::ARP : ArpMode::OFF;
 			ModelStackStorage msStorage;
 			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
+			if (sound.arpSettings.mode != mode && !arpBypassOut) {
+				letGoOfAllNotes(sound, ms);
+			}
+			sound.arpSettings.mode = mode;
 			sound.reassessRenderSkippingStatus(ms->addSoundFlags());
 		}
 		else if (id == "arp_note_mode") {
@@ -1297,6 +1357,22 @@ void SynthParamBridge::syncSnapshotToApvtsOnMessageThread(juce::AudioProcessorVa
 	pendingModeState_.store(0u, std::memory_order_release);
 	syncedGeneration_.store(targetGen, std::memory_order_release);
 	isSyncingFromPreset_.store(false, std::memory_order_release);
+}
+
+void SynthParamBridge::applyFilterModes(Sound& sound, const SynthParamBridge* behind) const noexcept {
+	for (std::size_t i = 0; i < params_.size(); ++i) {
+		const auto& bp = params_[i];
+		if (bp.rawValue == nullptr || (behind != nullptr && !behind->isEditedSinceLoad(i))) {
+			continue;
+		}
+		const int choice = static_cast<int>(std::lround(bp.rawValue->load(std::memory_order_relaxed)));
+		if (std::string_view(bp.id) == "lpf_mode") {
+			sound.lpfMode = choiceIndexToLpfMode(choice);
+		}
+		else if (std::string_view(bp.id) == "hpf_mode") {
+			sound.hpfMode = choiceIndexToHpfMode(choice);
+		}
+	}
 }
 
 void SynthParamBridge::syncModeFiltersToApvtsOnMessageThread(juce::AudioProcessorValueTreeState& apvts) {

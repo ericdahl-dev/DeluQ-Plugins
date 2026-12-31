@@ -58,6 +58,7 @@ add_executable(deluge_synth_ws4_tests
     unit/synth_golden_and_state_test.cpp
     unit/synth_timing_test.cpp
     unit/synth_playing_and_saving_test.cpp
+    unit/synth_random_test.cpp
     unit/synth_editor_smoke_test.cpp
     ../plugins/deluge_synth/SynthProcessor.cpp
     ../plugins/deluge_synth/ModMatrixPanel.cpp
@@ -86,6 +87,7 @@ target_link_libraries(deluge_synth_ws4_tests
 add_executable(deluge_fx_ws5_tests
     rt_safety/rt_global_new_trap.cpp
     unit/fx_processing_test.cpp
+    unit/fx_random_test.cpp
     unit/fx_editor_smoke_test.cpp
     ../plugins/deluge_fx/FxProcessor.cpp
     ../plugins/deluge_fx/FxRackView.cpp

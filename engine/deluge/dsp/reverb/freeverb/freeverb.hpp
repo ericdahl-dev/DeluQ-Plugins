@@ -111,14 +111,14 @@ public:
 private:
 	void update();
 
-	int32_t gain;
-	float roomsize;
-	float damp;
-	float wet;
-	float wet1;
-	int32_t wet2;
-	float dry;
-	float width;
+	int32_t gain{};
+	float roomsize{};
+	float damp{};
+	float wet{};
+	float wet1{};
+	int32_t wet2{};
+	float dry{};
+	float width{};
 
 	// The following are all declared inline
 	// to remove the need for dynamic allocation

@@ -19,6 +19,7 @@
 #include "processing/vector_rendering_function.h"
 #include "util/fixedpoint.h"
 #include "util/waves.h"
+#include <algorithm>
 #include <argon.hpp>
 #include <arm_neon.h>
 
@@ -39,7 +40,9 @@ renderOscSync(auto storageFunction, auto extraInstructionsForCrossoverSampleRedo
 	uint32_t samplesIncludingNextCrossoverSample = 1;
 startRenderingASync:
 	uint32_t distanceTilNextCrossoverSample = -resetterPhase - (resetterPhaseIncrement >> 1);
-	samplesIncludingNextCrossoverSample += (uint32_t)(distanceTilNextCrossoverSample - 1) / resetterPhaseIncrement;
+	// VST: at the lowest pitches the increment can be 0, a division by zero, or 1, which made the count wrap around to 0
+	samplesIncludingNextCrossoverSample += std::min<uint32_t>(
+	    (uint32_t)(distanceTilNextCrossoverSample - 1) / std::max<uint32_t>(resetterPhaseIncrement, 1u), 0x7FFFFFFFu);
 	bool shouldBeginNextSyncAfter = (numSamplesThisOscSyncSession >= samplesIncludingNextCrossoverSample);
 	int32_t numSamplesThisSyncRender = shouldBeginNextSyncAfter
 	                                       ? samplesIncludingNextCrossoverSample

@@ -22,6 +22,7 @@
  */
 
 #include "dsp/reverb/freeverb/freeverb.hpp"
+#include "dsp/util.hpp"
 #include <limits>
 
 namespace deluge::dsp::reverb {
@@ -87,7 +88,8 @@ void Freeverb::update() {
 	// Recalculate internal values after parameter change
 
 	wet1 = wet * (width / 2 + 0.5f);
-	wet2 = (((float)1 - width) / 2) / (width / 2 + 0.5f) * std::numeric_limits<int32_t>::max();
+	// VST: 2^31 at width 0, which the hardware's float to int conversion saturates and x86's turns negative
+	wet2 = dsp::toQ31Saturating((((float)1 - width) / 2) / (width / 2 + 0.5f) * std::numeric_limits<int32_t>::max());
 
 	gain = fixedgain * std::numeric_limits<int32_t>::max();
 

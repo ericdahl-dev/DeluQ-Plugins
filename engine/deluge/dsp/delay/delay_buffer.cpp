@@ -163,7 +163,9 @@ void DelayBuffer::setupForRender(int32_t rate) {
 		// (uint32_t)(speedMultiple >> 2)) >> 11));
 
 		// Equivalent to one order of magnitude bigger than the above line
-		writeSizeAdjustment = (uint32_t)((double)0xFFFFFFFF / (double)(rateMultiple * (timesSlowerRead + 1)));
+		// VST: the product can wrap to 0 at the slowest rates, and x86 doesn't saturate the conversion
+		writeSizeAdjustment = (uint32_t)std::min((double)0xFFFFFFFF / (double)(rateMultiple * (timesSlowerRead + 1)),
+		                                         (double)0xFFFFFFFF);
 	}
 
 	// If buffer spinning fast
