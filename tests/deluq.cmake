@@ -30,3 +30,10 @@ target_compile_features(trial_host PRIVATE cxx_std_23)
 add_executable(trial_gate trial_gate/trial_gate.cpp)
 target_include_directories(trial_gate PRIVATE ${CMAKE_SOURCE_DIR}/engine/hosted/fm1-8p/engine)
 target_link_libraries(trial_gate PRIVATE deluge_core deluge_build_options)
+
+# The ID by which saved sets find DeluQ, read from the built VST3
+get_target_property(_deluq_bundle DeluQ_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+add_test(NAME "PluginId: DeluQ keeps its VST3 class ID"
+    COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_deluq_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7131"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
+)
