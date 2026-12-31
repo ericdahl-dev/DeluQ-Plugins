@@ -10,6 +10,9 @@
 #include "host_shim/model/song/song.h"
 #include "host_shim/vst_sound.h"
 #include "modulation/params/param_manager.h"
+#if DELUQ_PLUGIN
+#include "plugins/deluq/DeluqPlugin.h"
+#endif
 #include <array>
 #include <atomic>
 #include <bitset>
@@ -53,6 +56,9 @@ struct ParsedPatchState {
 	uint32_t notePatternSeq{0};
 	uint64_t patchCableGen{0};
 	std::array<uint32_t, kNumSources> dx7Seq{};
+#if DELUQ_PLUGIN
+	bool silent{false}; // DeluQ: stands in for a sound that this version can't play
+#endif
 
 	ParsedPatchState* nextRetired{nullptr};
 };
@@ -108,6 +114,9 @@ public:
 	std::string exportDelugeXmlPreset();
 
 	juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts_; }
+#if DELUQ_PLUGIN
+	deluq::Plugin& deluq() noexcept { return deluq_; }
+#endif
 	SynthParamBridge& getParamBridge() noexcept { return paramBridge_; }
 	PatchCableBridge& getPatchCableBridge() noexcept { return patchCableBridge_; }
 	const PatchCableBridge& getPatchCableBridge() const noexcept { return patchCableBridge_; }
@@ -189,6 +198,9 @@ private:
 	    std::string_view xml, std::string_view patchName,
 	    std::shared_ptr<const EmbeddedAssetArchive> assetArchive = nullptr);
 
+#if DELUQ_PLUGIN
+	deluq::Plugin deluq_; // before apvts_, whose parameters it holds inside
+#endif
 	juce::AudioProcessorValueTreeState apvts_;
 	SynthParamBridge paramBridge_;
 	PatchCableBridge patchCableBridge_;

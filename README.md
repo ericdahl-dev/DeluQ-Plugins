@@ -16,7 +16,9 @@ DAW. Names, parameters and saved state will change.
   start on their own sample, a synced arpeggiator steps on the beat, the reverb returns at the firmware's level, and more. How
   they are taken over is in [docs/SHARED-CODE.md](docs/SHARED-CODE.md).
 - **DeluQ**, the plugin (`plugins/deluq`): DeluQ's six synths, FM1-8P, 303, MINI, DRUM, RXL and M24, with their presets. One synth
-  at a time in each. The synths themselves are in `engine/hosted`.
+  at a time in each. A host sees eight parameters, Knob 1 to Knob 8, which are the synth's eight live controls as on DeluQ; the
+  text of a value says what it is ("CUTOFF 442 Hz"). The synths themselves are in `engine/hosted`, whose README has the rules for
+  the eight under "Numbers for a host".
 
 ## What is planned
 

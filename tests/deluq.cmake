@@ -3,8 +3,16 @@
 # DeluQ's plugin: the same sources with DELUQ_PLUGIN (../plugins/deluq)
 add_executable(deluq_plugin_tests
     unit/deluq_plugin_test.cpp
+    unit/deluq_knobs_test.cpp
+    unit/deluq_put_back_test.cpp
+    rt_safety/rt_global_new_trap.cpp
+    ../plugins/deluq/DeluqAsked.cpp
     ../plugins/deluq/DeluqEditor.cpp
+    ../plugins/deluq/DeluqKnobs.cpp
+    ../plugins/deluq/DeluqModel.cpp
+    ../plugins/deluq/DeluqPlugin.cpp
     ../plugins/deluq/DeluqPresetList.cpp
+    ../plugins/deluq/DeluqWords.cpp
     ../plugins/deluge_synth/SynthProcessor.cpp
 )
 target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 JucePlugin_Name="DeluQ"

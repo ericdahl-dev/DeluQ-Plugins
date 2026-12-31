@@ -24,8 +24,13 @@ juce_add_plugin(DeluQ
 )
 
 target_sources(DeluQ PRIVATE
+    DeluqAsked.cpp
     DeluqEditor.cpp
+    DeluqKnobs.cpp
+    DeluqModel.cpp
+    DeluqPlugin.cpp
     DeluqPresetList.cpp
+    DeluqWords.cpp
     ../deluge_synth/SynthProcessor.cpp
 )
 
