@@ -39,6 +39,9 @@ gives back comes out, never what was sent. It has been tested by CI, not yet hea
 
 - **Levels:** a send of 0 dB in the DAW is a send of 50 on DeluQ. Between them a DeluQ send of x is 40 log10(x / 50) dB. The reverb adds
   left and right and takes the 18.06 dB off that the engine does; HAZE is stereo and as loud as in the song.
+- **How near it is** (tests, at 44.1 kHz): what the reverb differs by from the engine's return is 90 dB or more under it, in each model. HAZE is the
+  engine's own code: it differs by 110 dB under with the same whole numbers put in, 66 dB under without, since a last bit changes what its 16-bit
+  memory keeps.
 - **Reverb:** 1 CLASSIC, 2 PLATE and 3 DIGITAL are the three models in the order of the Deluge's menu. Room, Damping, Width, High-pass and Low-pass
   are as in the song. The first model has no filters. The song's pan of the reverb and its ducking aren't in it: the return track's
   own pan can do the first.

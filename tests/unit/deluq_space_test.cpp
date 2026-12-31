@@ -1,6 +1,7 @@
 // DeluQ Space, as a host uses it: what a return track gets back is the song's reverb or HAZE, at every rate, and a saved set has it again.
 #include "SpaceProcessor.h"
 #include "haze/haze_texture.h"
+#include "common/denormal_guard.h"
 #include "host_shim/memory_shim.h"
 #include "plugins/deluge_fx/FxProcessor.h"
 #include <algorithm>
@@ -210,6 +211,15 @@ TEST_CASE("DeluQ Space: the reverb is the song's, in all three models", "[space]
 TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[space]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const in = noise(0.5f, 2064 * 64);
+	// The engine's gets it as a host's rate converter hands it on, in whole numbers. HAZE's memory has 16 bits: the last bit of one sample
+	// decides now and then how it is kept, and the feedback goes on with that. Without this step the two are 66 dB apart, nearly all of it in the
+	// quiet end.
+	auto handedOn = in;
+	for (auto& frame : handedOn) {
+		for (float* const side : {&frame.l, &frame.r}) {
+			*side = float(deluge::vst::floatToQ31Clamped(*side / 8)) * (8 / 2147483648.0f);
+		}
+	}
 	for (Mode const mode : {Mode::granular, Mode::delay}) {
 		for (bool const freezes : {false, true}) {
 			INFO("mode " << int(mode) << (freezes ? ", frozen" : ""));
@@ -227,7 +237,7 @@ TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[s
 			for (size_t at = 0; at + 64 <= in.size(); at += 64) {
 				texture->set(hosted::haze::soundOf(settings, 44100 * 60 / head.bpm / 4, 0));
 				texture->freeze(freezes && at >= 512 * 64);
-				texture->render(&in[at], &expected[at], 64);
+				texture->render(&handedOn[at], &expected[at], 64);
 			}
 
 			SpaceProcessor plugin;
