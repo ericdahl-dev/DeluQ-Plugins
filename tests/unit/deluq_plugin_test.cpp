@@ -205,7 +205,15 @@ TEST_CASE("DeluQ: a set saved by an earlier DeluQ has its sound, and is saved ag
 		CHECK(plugin.getLastErrorText().empty());
 		juce::MemoryBlock again;
 		plugin.getStateInformation(again);
-		CHECK(std::string(static_cast<char const*>(again.getData()), again.getSize()) == set);
+		// The output's trim of 0 dB comes back from the host's 0 to 1 as 0.0000007 on 64-bit ARM; all else is the same text
+		std::string resaved(static_cast<char const*>(again.getData()), again.getSize());
+		std::string const trim = "outputTrimDb=\"";
+		size_t const from = resaved.find(trim) + trim.size();
+		REQUIRE(from < resaved.size());
+		size_t const length = resaved.find('"', from) - from;
+		CHECK(std::abs(std::stod(resaved.substr(from, length))) < 0.00001);
+		resaved.replace(from, length, "0");
+		CHECK(resaved == set);
 		uint64_t sum = 14695981039346656037ull; // FNV-1a over the samples, which are the same on every machine at 44.1 kHz
 		auto const heard = played(plugin, 48);
 		for (float const sample : heard) {
