@@ -19,13 +19,10 @@ public:
 private:
 	void timerCallback() override;
 	void showPresets();
-	void step(int by);
 	void chooseFile();
-	void load(juce::File const& file);
-	/// Which of the plugin's own presets plays, by its name; -1: none of them.
-	int playing() const;
 
 	deluge::vst::SynthProcessor& processor_;
+	Model& model_;
 	juce::TextButton preset_, previous_{"<"}, next_{">"}, open_{"Load file..."};
 	juce::Label said_;
 	std::unique_ptr<juce::FileChooser> chooser_;

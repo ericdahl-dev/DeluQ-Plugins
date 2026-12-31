@@ -148,7 +148,11 @@ ParsedPatchState::~ParsedPatchState() {
 
 SynthProcessor::SynthProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+#if DELUQ_PLUGIN // DeluQ: a host sees its eight knobs and no others
+      deluq_(*this), apvts_(deluq_.inside, nullptr, "DelugeSynthParams", SynthParamBridge::createParameterLayout()) {
+#else
       apvts_(*this, nullptr, "DelugeSynthParams", SynthParamBridge::createParameterLayout()) {
+#endif
 	initImmutableTablesOnce();
 	paramBridge_.bind(apvts_);
 
@@ -171,7 +175,7 @@ SynthProcessor::SynthProcessor()
 	setLatencySamples(resampler_.getLatencySamples());
 	updateTailLengthEstimate();
 #if DELUQ_PLUGIN
-	(void)loadDelugeXmlPreset(deluq::firstPreset().xml, deluq::firstPreset().name);
+	deluq_.model.choosePreset(deluq::firstOf(0));
 #endif
 }
 
@@ -364,7 +368,13 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 		ScopedEngineContext scope(*ctx_);
 
 		// Lock-free pending preset swap on audio thread
+#if DELUQ_PLUGIN // DeluQ: what sounds is faded out first
+		if (!deluq_.swap.waits(presetHandoff_.hasPending()))
+#endif
 		applyPendingPresetOnAudioThread();
+#if DELUQ_PLUGIN
+		deluq_.knobs.play(livePresetGen_, *paramManager_.getUnpatchedParamSet());
+#endif
 		// Apply any pending notePattern update from UI/state atomically (wait-free).
 		const uint32_t patSeq = notePatternPendingSeq_.load(std::memory_order_acquire);
 		if (patSeq != appliedNotePatternSeq_) {
@@ -432,6 +442,12 @@ void SynthProcessor::internalChunkCallback(void* userData, std::span<const Stere
 	// take effect on their own sample. The firmware cuts its renders at ticks in the same way.
 	std::size_t from = 0;
 	while (from < outAudio.size()) {
+#if DELUQ_PLUGIN
+		if (self->deluq_.swap.isOver()) {
+			self->applyPendingPresetOnAudioThread();
+			self->deluq_.swap.end();
+		}
+#endif
 		std::size_t due = 0;
 		while (due < chunkEvents.size() && static_cast<std::size_t>(chunkEvents[due].sampleOffset) <= from) {
 			++due;
@@ -476,6 +492,9 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 		sound_->arpSettings.mode = ArpMode::OFF;
 	}
 
+#if DELUQ_PLUGIN
+	deluq_.swap.giveKept([&](const BlockResampler::TimedMidiEvent& ev) { handleMidiEvent(ev, ms); });
+#endif
 	for (const auto& ev : chunkEvents) {
 		handleMidiEvent(ev, ms);
 	}
@@ -548,6 +567,9 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 		voice->justCreated = true;
 	}
 	sound_->render(ms, renderSpan, ctx_->reverbMemory.data(), sideChainHitPending);
+#if DELUQ_PLUGIN
+	deluq_.swap.hear(renderSpan, std::span<int32_t>(ctx_->reverbMemory.data(), n));
+#endif
 
 	// 3. Explicit post-Sound::render Reverb step (§2.6)
 	// The firmware's reverbOutputVolume in renderReverb() with no sidechain ducking: (2^29 >> 15) * (2^29 >> 14)
@@ -587,6 +609,11 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 }
 
 void SynthProcessor::handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, ModelStackWithThreeMainThings* ms) {
+#if DELUQ_PLUGIN
+	if (deluq_.silent || deluq_.swap.keeps(ev)) {
+		return;
+	}
+#endif
 	const uint8_t msgType = ev.status & 0xF0u;
 	const uint8_t ch = ev.channel & 0x0Fu;
 	const int32_t fromChan = mpeEnabled_ ? static_cast<int32_t>(ch) : 16;
@@ -833,6 +860,9 @@ std::unique_ptr<ParsedPatchState> SynthProcessor::parseXmlToSnapshot(
 void SynthProcessor::applySnapshotToLiveEngine(ParsedPatchState& snap) {
 	swapSoundStateImpl(*snap.sound, *sound_, snap.paramManager, paramManager_, ctx_->firmwareSong(), liveAudioBank_,
 	                   snap.audioBank);
+#if DELUQ_PLUGIN
+	deluq_.silent = snap.silent;
+#endif
 
 	if (snap.hasWrapperMeta) {
 		mpeEnabled_ = snap.mpeEnabled;
@@ -965,7 +995,11 @@ void SynthProcessor::flushPendingPresetForTesting() {
 }
 
 Error SynthProcessor::loadDelugeXmlPreset(std::string_view xml, std::string_view patchName) {
+#if DELUQ_PLUGIN
+	return deluq_.model.load(xml, patchName);
+#else
 	return loadDelugeState(xml, nullptr, patchName);
+#endif
 }
 
 Error SynthProcessor::loadDelugeState(std::string_view xml, std::shared_ptr<const EmbeddedAssetArchive> assetArchive,
@@ -1043,6 +1077,9 @@ Error SynthProcessor::loadDelugeState(std::string_view xml, std::shared_ptr<cons
 		pendingReverbWidth_ = snap->reverbWidth;
 		pendingReverbHpf_ = snap->reverbHpf;
 		pendingReverbLpf_ = snap->reverbLpf;
+#if DELUQ_PLUGIN
+		deluq_.loaded(*snap);
+#endif
 	}
 
 	handOffPreset(std::move(snap));
@@ -1147,9 +1184,14 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 	if (baseXml.empty()) {
 		return {};
 	}
+#if DELUQ_PLUGIN
+	const bool deluqKnobsTurned = deluq_.knobs.changed();
+#else
+	constexpr bool deluqKnobsTurned = false;
+#endif
 	// If APVTS has not yet synced to the latest loaded preset and no local cable, notePattern, or DX7 edit happened,
 	// return the exact loaded XML directly (preserves bit-identical XML export for untouched presets).
-	if (paramBridge_.isSyncingFromPreset() && !effectiveSnap.hasLocalEdits && !notePatternDirty && !dx7Dirty) {
+	if (paramBridge_.isSyncingFromPreset() && !effectiveSnap.hasLocalEdits && !notePatternDirty && !dx7Dirty && !deluqKnobsTurned) {
 		return baseXml;
 	}
 	auto tmpCtx = std::make_unique<EngineContext>();
@@ -1228,6 +1270,9 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 		tmpSound->reassessRenderSkippingStatus(ms->addSoundFlags());
 	}
 
+#if DELUQ_PLUGIN
+	deluq_.write(*tmpSound, tmpPm);
+#endif
 	std::string outXml = MemoryXMLSerializer::serializeSoundPatch(*tmpSound, tmpPm, *tmpCtx);
 	tmpSound->killAllVoices();
 	tmpSound.reset();
@@ -1235,6 +1280,11 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 }
 
 void SynthProcessor::getStateInformation(juce::MemoryBlock& destData) {
+#if DELUQ_PLUGIN
+	if (deluq_.model.saveAsItCame(destData)) {
+		return;
+	}
+#endif
 	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
 	drainRetiredSnapshots();
 
@@ -1297,6 +1347,9 @@ void SynthProcessor::getStateInformation(juce::MemoryBlock& destData) {
 			}
 			const auto effSnap = buildEffectiveSnapshotLocked();
 			hasPendingEdits = hasPendingEdits || notePatternModified_ || effSnap.hasLocalEdits;
+#if DELUQ_PLUGIN
+			hasPendingEdits = hasPendingEdits || deluq_.knobs.changed();
+#endif
 		}
 		if (presetHandoff_.hasPending() && !hasPendingEdits) {
 			soundXml = baseXmlCopy;
@@ -1345,7 +1398,11 @@ void SynthProcessor::getStateInformation(juce::MemoryBlock& destData) {
 	ss << "<vstSettings mpe=\"" << (mpeNow ? 1 : 0) << "\" outputTrimDb=\"" << trimNow << "\" arpBypass=\""
 	   << (arpBypassNow ? 1 : 0) << "\" reverbModel=\"" << revModel << "\" reverbRoom=\"" << revRoom
 	   << "\" reverbDamp=\"" << revDamp << "\" reverbWidth=\"" << revWidth << "\" reverbHpf=\"" << revHpf
-	   << "\" reverbLpf=\"" << revLpf << "\" />\n";
+	   << "\" reverbLpf=\"" << revLpf << "\""
+#if DELUQ_PLUGIN
+	   << deluq_.model.windowAttribute()
+#endif
+	   << " />\n";
 	ss << body << "\n</delugeVstState>\n";
 
 	const std::string full = ss.str();
@@ -1382,7 +1439,11 @@ void SynthProcessor::setStateInformation(const void* data, int sizeInBytes) {
 		mutableArchive->assets = std::move(env.assets);
 		archive = std::move(mutableArchive);
 	}
+#if DELUQ_PLUGIN
+	deluq_.model.hostLoads(env.xml, std::move(archive), juce::MemoryBlock(data, static_cast<std::size_t>(sizeInBytes)));
+#else
 	(void)loadDelugeState(env.xml, std::move(archive));
+#endif
 }
 
 std::string SynthProcessor::getPatchName() const {

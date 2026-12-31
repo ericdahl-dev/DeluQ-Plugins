@@ -49,6 +49,17 @@ std::vector<Preset> const& presets() {
 	return all;
 }
 
+Range presetsOf(int synth) {
+	auto const [from, to] = std::ranges::equal_range(presets(), size_t(synth), {}, [](Preset const& preset) {
+		return size_t(std::ranges::find(kSynths, preset.synth, &std::pair<std::string_view, std::string_view>::second) - kSynths.begin());
+	});
+	return {int(from - presets().begin()), int(to - from)};
+}
+
+int firstOf(int synth) {
+	return synth == 0 ? int(&firstPreset() - presets().data()) : presetsOf(synth).first;
+}
+
 Preset const& firstPreset() {
 	auto const at = std::ranges::find(presets(), std::string("T17 SOUNDTRACK"), &Preset::name);
 	return at == presets().end() ? presets().front() : *at;

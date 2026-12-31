@@ -126,8 +126,9 @@ TEST_CASE("DeluQ: a saved set has its sound, and the preset's name", "[deluq]") 
 	}
 }
 
-// What saved sets need of every later DeluQ. The files were written by DeluQ as it was at 0fd247d (December 30, 2026), with
-// DELUQ_WRITE_FIXTURES set: don't write them again to make a test pass, or those sets are what breaks.
+// What saved sets need of every later DeluQ. The saved sets were written by DeluQ as it was at 0fd247d (December 30, 2026), with
+// DELUQ_WRITE_FIXTURES set, and the list of parameters when the eight knobs of version 1 took the place of the trial's 134: don't write
+// them again to make a test pass, or those sets are what breaks.
 TEST_CASE("DeluQ: its parameters keep their numbers, names and ranges", "[deluq][saved]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	SynthProcessor plugin;
@@ -155,7 +156,7 @@ TEST_CASE("DeluQ: its parameters keep their numbers, names and ranges", "[deluq]
 	for (std::string line; std::getline(in, line);) {
 		kept.push_back(line);
 	}
-	REQUIRE(kept.size() > 100);
+	REQUIRE(kept.size() >= 8);
 	REQUIRE(now.size() >= kept.size()); // new ones go to the end
 	for (size_t i = 0; i < kept.size(); i++) {
 		CHECK(now[i] == kept[i]);
