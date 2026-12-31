@@ -558,7 +558,8 @@ ModMatrixPanel::ModMatrixPanel(SynthProcessor& processor) : processor_(processor
 	gridSubLabel_.setColour(juce::Label::textColourId, Theme::colour(Theme::kTextMuted));
 	addAndMakeVisible(gridSubLabel_);
 
-	gridLegendLabel_.setText("Cyan: +Depth | Magenta: -Depth | Drag: Scale | Shift: Flip | Right-click: Delete",
+	gridLegendLabel_.setText("Cyan: +Depth | Magenta: -Depth | Click: Add/Delete | Drag: Scale | Shift: Flip | "
+	                         "Right-click: Delete",
 	                         juce::dontSendNotification);
 	gridLegendLabel_.setFont(Theme::makeFont(9.0f, false, true));
 	gridLegendLabel_.setColour(juce::Label::textColourId, Theme::colour(Theme::kTextMuted));

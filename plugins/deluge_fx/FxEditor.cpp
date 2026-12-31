@@ -40,9 +40,7 @@ FxEditor::FxEditor(FxProcessor& proc) : AudioProcessorEditor(proc), processor_(p
 	});
 	postLevelEncoder_.slider().onValueChange = [this]() {
 		const int pct = static_cast<int>(std::lround(std::clamp(postLevelEncoder_.slider().getValue(), 0.0, 1.0) * 100.0));
-		transientSevenSegText_ = juce::String(pct).paddedLeft('0', 3);
-		transientCountdownTicks_ = 16;
-		bpmSevenSeg_.setText(transientSevenSegText_);
+		showKnobReadout("POST LEVEL", juce::String(pct).paddedLeft('0', 3));
 	};
 	addAndMakeVisible(postLevelEncoder_);
 
@@ -53,9 +51,8 @@ FxEditor::FxEditor(FxProcessor& proc) : AudioProcessorEditor(proc), processor_(p
 	});
 	panEncoder_.slider().onValueChange = [this]() {
 		const int pct = static_cast<int>(std::lround(std::clamp(panEncoder_.slider().getValue(), -1.0, 1.0) * 100.0));
-		transientSevenSegText_ = (pct == 0) ? " C  " : ((pct < 0 ? "L" : "R") + juce::String(std::abs(pct)).paddedLeft('0', 3));
-		transientCountdownTicks_ = 16;
-		bpmSevenSeg_.setText(transientSevenSegText_);
+		showKnobReadout("PAN", (pct == 0) ? juce::String(" C  ")
+		                                  : ((pct < 0 ? "L" : "R") + juce::String(std::abs(pct)).paddedLeft('0', 3)));
 	};
 	addAndMakeVisible(panEncoder_);
 
@@ -73,10 +70,8 @@ FxEditor::FxEditor(FxProcessor& proc) : AudioProcessorEditor(proc), processor_(p
 	addAndMakeVisible(saveButton_);
 
 	rackView_ = std::make_unique<FxRackView>(processor_);
-	rackView_->onParamReadout = [this](const juce::String& segText) {
-		transientSevenSegText_ = segText;
-		transientCountdownTicks_ = 16;
-		bpmSevenSeg_.setText(segText);
+	rackView_->onParamReadout = [this](const juce::String& name, const juce::String& segText) {
+		showKnobReadout(name, segText);
 	};
 	addAndMakeVisible(*rackView_);
 
@@ -86,6 +81,8 @@ FxEditor::FxEditor(FxProcessor& proc) : AudioProcessorEditor(proc), processor_(p
 	}
 	timerCallback();
 	resized();
+	// The knobs' value boxes were made before they had this window's look, so their font differs until they are told
+	sendLookAndFeelChange();
 	startTimerHz(20);
 }
 
@@ -184,7 +181,7 @@ void FxEditor::paint(juce::Graphics& g) {
 		    static_cast<float>(grSevenSeg_.getX()), static_cast<float>(grSevenSeg_.getBottom() + 1),
 		    static_cast<float>(grSevenSeg_.getWidth()), 10.0f);
 		if (bpmLblRect.getBottom() <= hdr.getBottom()) {
-			g.drawText("HOST BPM", bpmLblRect, juce::Justification::centred, false);
+			g.drawText(readoutName_, bpmLblRect, juce::Justification::centred, false);
 			g.drawText("COMP GR", grLblRect, juce::Justification::centred, false);
 		}
 	}
@@ -279,13 +276,37 @@ void FxEditor::filesDropped(const juce::StringArray& files, int, int) {
 		if (path.endsWithIgnoreCase(".xml")) {
 			juce::File file(path);
 			if (file.existsAsFile()) {
-				(void)processor_.loadDelugeFxXmlPreset(file.loadFileAsString().toStdString());
-				transientSevenSegText_ = "LOAD";
-				transientCountdownTicks_ = 16;
-				bpmSevenSeg_.setText(transientSevenSegText_);
+				loadXmlString(file.loadFileAsString());
 			}
 			break;
 		}
+	}
+}
+
+void FxEditor::loadXmlString(const juce::String& xml) {
+	rackView_->setResetArmed(false);
+	const bool loaded = processor_.loadDelugeFxXmlPreset(xml.toStdString()) == Error::NONE;
+	showReadout("PRESET", loaded ? "LOAD" : " ERR");
+}
+
+void FxEditor::showReadout(const juce::String& name, const juce::String& segText) {
+	transientSevenSegText_ = segText;
+	transientCountdownTicks_ = 16;
+	bpmSevenSeg_.setText(segText);
+	setReadoutName(name);
+}
+
+void FxEditor::showKnobReadout(const juce::String& name, const juce::String& segText) {
+	// A new preset moves every knob: that isn't the user turning one, and must not write over LOAD
+	if (!processor_.getParamBridge().isSyncingFromPreset()) {
+		showReadout(name, segText);
+	}
+}
+
+void FxEditor::setReadoutName(const juce::String& name) {
+	if (readoutName_ != name) {
+		readoutName_ = name;
+		repaint(bpmSevenSeg_.getBounds().withY(bpmSevenSeg_.getBottom()).withHeight(12));
 	}
 }
 
@@ -305,6 +326,7 @@ void FxEditor::timerCallback() {
 	if (transientCountdownTicks_ <= 0) {
 		const double bpm = std::clamp(processor_.getHostBpm(), 1.0, 999.9);
 		bpmSevenSeg_.setText(juce::String(bpm, 1));
+		setReadoutName("HOST BPM");
 	}
 
 	const float grAbs = std::clamp(std::abs(processor_.getCompressorGrDb()), 0.0f, 99.9f);
@@ -326,11 +348,7 @@ void FxEditor::openFileChooser() {
 		                          }
 		                          const auto file = chooser.getResult();
 		                          if (file.existsAsFile()) {
-			                          (void)safeThis->processor_.loadDelugeFxXmlPreset(
-			                              file.loadFileAsString().toStdString());
-			                          safeThis->transientSevenSegText_ = "LOAD";
-			                          safeThis->transientCountdownTicks_ = 16;
-			                          safeThis->bpmSevenSeg_.setText(safeThis->transientSevenSegText_);
+			                          safeThis->loadXmlString(file.loadFileAsString());
 		                          }
 	                          });
 }

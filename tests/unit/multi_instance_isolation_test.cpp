@@ -230,7 +230,7 @@ TEST_CASE("RtAllocGuard traps allocations and deallocations in test harness", "[
 
 		if (deluge::vst::hasGlobalNewRtTrap()) {
 			std::vector<int> v(100, 42);
-			// Escape the buffer so optimised builds cannot elide the allocation being counted.
+			// Escape the buffer so optimized builds cannot elide the allocation being counted.
 			int* volatile sink = v.data();
 			(void)sink;
 			REQUIRE(v.size() == 100);

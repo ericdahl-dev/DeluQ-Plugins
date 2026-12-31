@@ -30,6 +30,20 @@ namespace {
 constexpr double kTicksPerBeat = 96.0;
 constexpr double kTickEpsilon = 1e-4; // absorbs rounding in the accumulated beat position, far below one sample
 
+#if !DELUQ_PLUGIN
+/// DeluQ names its own engine on the sound's tag. Without that engine the preset would play as an unrelated FM sound.
+bool isDeluqPreset(std::string_view xml) {
+	for (const std::string_view tag : {"<sound", "<synth"}) {
+		const auto start = xml.find(tag);
+		if (start != std::string_view::npos
+		    && xml.substr(start, xml.find('>', start) - start).find("hostedEngine=") != std::string_view::npos) {
+			return true;
+		}
+	}
+	return false;
+}
+#endif
+
 std::string formatFirmwareBadge(const FirmwareVersion& fw) {
 	const auto v = fw.version();
 	std::ostringstream ss;
@@ -566,7 +580,9 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 	for (const auto& voice : sound_->voices()) {
 		voice->justCreated = true;
 	}
-	sound_->render(ms, renderSpan, ctx_->reverbMemory.data(), sideChainHitPending);
+	// Song::renderAudio() sends each track to the reverb at half the level of its dry sound (volumePostFX >> 1)
+	constexpr int32_t kReverbAmountAdjust = (1 << 27) >> 1;
+	sound_->render(ms, renderSpan, ctx_->reverbMemory.data(), sideChainHitPending, kReverbAmountAdjust);
 #if DELUQ_PLUGIN
 	deluq_.swap.hear(renderSpan, std::span<int32_t>(ctx_->reverbMemory.data(), n));
 #endif
@@ -995,6 +1011,13 @@ void SynthProcessor::flushPendingPresetForTesting() {
 }
 
 Error SynthProcessor::loadDelugeXmlPreset(std::string_view xml, std::string_view patchName) {
+#if !DELUQ_PLUGIN
+	if (isDeluqPreset(xml)) {
+		std::lock_guard<std::mutex> lock(stateSnapshotMutex_);
+		lastErrorText_ = "This preset is for the DeluQ plugin.";
+		return Error::FILE_CORRUPTED;
+	}
+#endif
 #if DELUQ_PLUGIN
 	return deluq_.model.load(xml, patchName);
 #else

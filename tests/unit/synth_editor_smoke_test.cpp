@@ -432,3 +432,75 @@ TEST_CASE("SynthEditorSmokeTest: 5 tabs, 132/132 UI param coverage, bounds invar
 	proc->releaseResources();
 	proc.reset();
 }
+
+TEST_CASE("SynthEditorTest: Init resets the sound only when pressed twice", "[gui][synth_window]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	using namespace deluge::vst;
+
+	auto proc = std::make_unique<SynthProcessor>();
+	proc->prepareToPlay(44100.0, 64);
+	std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+	auto* synthEditor = dynamic_cast<SynthEditor*>(editor.get());
+	REQUIRE(synthEditor != nullptr);
+
+	const auto lead = readSynthFixture("va_subtractive_lead.xml");
+	synthEditor->loadXmlString(juce::String(lead), "Lead");
+	proc->flushPendingPresetForTesting();
+	REQUIRE(proc->getPatchName() == "Lead");
+
+	synthEditor->clickInitForTesting();
+	REQUIRE(synthEditor->getInitTextForTesting() == "Sure?");
+	REQUIRE(proc->getPatchName() == "Lead");
+
+	// Left alone, the question goes away after 3 seconds (60 ticks) and the next press asks again
+	for (int i = 0; i < 59; ++i) {
+		synthEditor->refreshForTesting();
+	}
+	REQUIRE(synthEditor->getInitTextForTesting() == "Sure?");
+	synthEditor->refreshForTesting();
+	REQUIRE(synthEditor->getInitTextForTesting() == "Init");
+	synthEditor->clickInitForTesting();
+	REQUIRE(proc->getPatchName() == "Lead");
+
+	// Loading another preset takes the question back
+	synthEditor->loadXmlString(juce::String(lead), "Lead 2");
+	REQUIRE(synthEditor->getInitTextForTesting() == "Init");
+
+	synthEditor->clickInitForTesting();
+	synthEditor->clickInitForTesting();
+	REQUIRE(synthEditor->getInitTextForTesting() == "Init");
+	REQUIRE(proc->getPatchName() != "Lead 2");
+}
+
+TEST_CASE("SynthEditorTest: a DeluQ preset is refused with a reason", "[gui][synth_window]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	using namespace deluge::vst;
+
+	auto proc = std::make_unique<SynthProcessor>();
+	proc->prepareToPlay(44100.0, 64);
+	std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+	auto* synthEditor = dynamic_cast<SynthEditor*>(editor.get());
+	REQUIRE(synthEditor != nullptr);
+
+	auto lead = readSynthFixture("va_subtractive_lead.xml");
+	synthEditor->loadXmlString(juce::String(lead), "Lead");
+	proc->flushPendingPresetForTesting();
+	REQUIRE(proc->getLastErrorText().empty());
+	const auto before = proc->exportDelugeXmlPreset();
+
+	auto deluq = lead;
+	const auto tag = deluq.find("<sound");
+	REQUIRE(tag != std::string::npos);
+	deluq.insert(tag + 6, " hostedEngine=\"303\"");
+	synthEditor->loadXmlString(juce::String(deluq), "ACID");
+	REQUIRE(synthEditor->isWarningBannerVisibleForTesting());
+	REQUIRE(synthEditor->getWarningBannerTextForTesting().contains("This preset is for the DeluQ plugin"));
+	REQUIRE(proc->getPatchName() == "Lead");
+	REQUIRE(proc->exportDelugeXmlPreset() == before);
+
+	// The word elsewhere in a preset is no reason to refuse it
+	auto comment = lead;
+	comment.insert(comment.find("<sound"), "<!-- hostedEngine=\"303\" -->");
+	synthEditor->loadXmlString(juce::String(comment), "Comment");
+	REQUIRE(proc->getLastErrorText().empty());
+}

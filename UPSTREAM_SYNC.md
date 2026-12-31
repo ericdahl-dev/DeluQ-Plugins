@@ -63,7 +63,7 @@ To support native Windows builds (`clang-cl` / UCRT) cleanly alongside Linux/mac
 These local edits change more than portability. Preserve them when porting upstream hunks to the same files.
 
 Embedded wavetable and sample playback (`74291df`):
-- `dsp/oscillators/oscillator.cpp`: renders `OscType::WAVETABLE` through the host-side `WaveTable`, using the `EngineContext` oscillator-sync buffer; outputs silence when no playable wavetable is loaded. `resetterDivideByPhaseIncrement` is now initialised.
+- `dsp/oscillators/oscillator.cpp`: renders `OscType::WAVETABLE` through the host-side `WaveTable`, using the `EngineContext` oscillator-sync buffer; outputs silence when no playable wavetable is loaded. `resetterDivideByPhaseIncrement` is now initialized.
 - `model/voice/voice.cpp`: uses `hasLoopEndPoint` instead of `loopEndPlaybackAtByte`; renders stereo samples into `EngineContext::stereoSampleTempBuffer`; passes the loop type to `attemptLateSampleStart`; unassigns voices with a missing or unplayable sample; and guards the auto-release and sample-cache maths against zero divisors.
 - `model/voice/voice_unison_part_source.cpp`: clears `active` on an additional path and handles a zero note length.
 - `processing/sound/sound.cpp`: when the unison count is reduced, unassigns every removed unison part rather than repeatedly unassigning the first.

@@ -41,7 +41,8 @@ ctest --preset linux-release --output-on-failure
 `tests/sounds/check.sh build/linux-release` plays presets through the built plugin and compares every sample with what is
 expected on all machines (on Linux under `xvfb-run -a`).
 
-After a change that must not be heard, `tests/sounds/compare.sh` compares two builds over every preset, at four sample rates.
+After a change that must not be heard, `tests/sounds/compare.sh` compares two builds over every preset, at four sample rates. CI does
+it for a pull request that touches the engine, `common` or the processor (compare sounds).
 With `-DDELUQ_BUILD_ORIGINALS=ON` the first command makes deluge-vst's own two plugins as well.
 
 ## License

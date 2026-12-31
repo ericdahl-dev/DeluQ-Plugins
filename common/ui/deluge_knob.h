@@ -18,6 +18,9 @@ struct ModSlotInfo {
 	bool usable{true};
 };
 
+/// Slider property: a 0..1 range that is drawn from its middle.
+inline constexpr const char* kCenteredSliderProperty = "delugeCentered";
+
 /// Drag-and-drop payload prefix for ModSourcePill -> DelugeKnob cable creation.
 inline constexpr const char* kModSourceDragPrefix = "deluge_mod_src:";
 
@@ -84,6 +87,7 @@ private:
 	[[nodiscard]] std::array<juce::Rectangle<float>, 3> computeSlotBadgeRects() const noexcept;
 	[[nodiscard]] int hitTestSlotBadge(juce::Point<float> pos) const noexcept;
 	void endActiveSliderGesture() noexcept;
+	void updateCentered();
 
 	juce::String labelText_;
 	juce::String boundParamId_;

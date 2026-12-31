@@ -74,7 +74,7 @@ void setParamNorm(deluge::vst::FxProcessor& proc, const char* id, float norm) {
 
 } // namespace
 
-TEST_CASE("FxEditorSmokeTest: 2x5 10-stage rack, 52/52 UI param coverage, bounds invariants, LEDs, ASan teardown",
+TEST_CASE("FxEditorSmokeTest: 2x5 10-stage rack, 56/56 UI param coverage, bounds invariants, LEDs, ASan teardown",
           "[ws5][gui]") {
 	juce::ScopedJuceInitialiser_GUI juceInit;
 	using namespace deluge::vst;
@@ -89,14 +89,14 @@ TEST_CASE("FxEditorSmokeTest: 2x5 10-stage rack, 52/52 UI param coverage, bounds
 	REQUIRE(fxEditor != nullptr);
 	auto& rack = fxEditor->getRackViewForTesting();
 
-	// 1. Exact 52/52 UI-exposed APVTS parameter coverage across Header + FxRackView
-	//    (with 6 backward-compatible wrapper params hidden in APVTS)
+	// 1. Exact 56/56 UI-exposed APVTS parameter coverage across Header + FxRackView
+	//    (with 2 backward-compatible wrapper params hidden in APVTS)
 	{
 		const auto& allDescs = FxParamBridge::getParamDescriptors();
 		REQUIRE(allDescs.size() == 58);
 
-		const std::array<const char*, 6> kHiddenWrapperParams = {
-		    "input_trim", "output_trim", "dry_wet", "master_bypass", "comp_bypass", "sidechain_midi_trig",
+		const std::array<const char*, 2> kHiddenWrapperParams = {
+		    "comp_bypass", "sidechain_midi_trig",
 		};
 		for (const char* hiddenId : kHiddenWrapperParams) {
 			REQUIRE(proc->getApvts().getParameter(hiddenId) != nullptr);
@@ -104,11 +104,11 @@ TEST_CASE("FxEditorSmokeTest: 2x5 10-stage rack, 52/52 UI param coverage, bounds
 
 		const auto boundIds = fxEditor->collectUiBoundParamIds();
 		const auto rackIds = rack.collectUiBoundParamIds();
-		REQUIRE(rackIds.size() == 50);
-		REQUIRE(boundIds.size() == 52);
+		REQUIRE(rackIds.size() == 54);
+		REQUIRE(boundIds.size() == 56);
 
 		std::set<std::string> boundSet(boundIds.begin(), boundIds.end());
-		REQUIRE(boundSet.size() == 52);
+		REQUIRE(boundSet.size() == 56);
 		for (const char* hiddenId : kHiddenWrapperParams) {
 			REQUIRE_FALSE(boundSet.contains(hiddenId));
 		}
@@ -240,4 +240,124 @@ TEST_CASE("FxEditorSmokeTest: 2x5 10-stage rack, 52/52 UI param coverage, bounds
 	editor.reset();
 	proc->releaseResources();
 	proc.reset();
+}
+
+TEST_CASE("FxEditorTest: the display tells a refused file from a loaded one and names the knob it shows",
+          "[gui][fx_window]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	using namespace deluge::vst;
+
+	auto proc = std::make_unique<FxProcessor>();
+	proc->prepareToPlay(44100.0, 64);
+	std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+	auto* fxEditor = dynamic_cast<FxEditor*>(editor.get());
+	REQUIRE(fxEditor != nullptr);
+	auto expireReadout = [&] {
+		for (int i = 0; i < 20; ++i) {
+			fxEditor->refreshForTesting();
+		}
+	};
+
+	expireReadout();
+	REQUIRE(fxEditor->getReadoutNameForTesting() == "HOST BPM");
+
+	setParamNorm(*proc, "wavefold", 0.42f);
+	REQUIRE(fxEditor->getReadoutNameForTesting() == "WAVEFOLD");
+	REQUIRE(fxEditor->getReadoutForTesting() == "042");
+	setParamNorm(*proc, "fx_volume", 0.3f);
+	REQUIRE(fxEditor->getReadoutNameForTesting() == "POST LEVEL");
+	expireReadout();
+	REQUIRE(fxEditor->getReadoutNameForTesting() == "HOST BPM");
+
+	const std::string before = proc->exportDelugeFxXmlPreset();
+	for (const char* refused : {"", "<delugeFxPreset", "<sound></sound>", "not xml"}) {
+		INFO(refused);
+		fxEditor->loadXmlString(refused);
+		REQUIRE(fxEditor->getReadoutForTesting() == " ERR");
+		REQUIRE(fxEditor->getReadoutNameForTesting() == "PRESET");
+		REQUIRE(proc->exportDelugeFxXmlPreset() == before);
+		expireReadout();
+	}
+
+	// The knobs that move to the new preset must not write over LOAD
+	const auto wavefoldAt = before.find("wavefold=\"");
+	REQUIRE(wavefoldAt != std::string::npos);
+	std::string other = before;
+	other.replace(wavefoldAt + 10, other.find('"', wavefoldAt + 10) - wavefoldAt - 10, "0.9");
+	fxEditor->loadXmlString(other);
+	proc->flushPendingPresetForTesting();
+	fxEditor->refreshForTesting();
+	REQUIRE(proc->getApvts().getRawParameterValue("wavefold")->load() == Catch::Approx(0.9f).margin(0.01));
+	REQUIRE(fxEditor->getReadoutForTesting() == "LOAD");
+	REQUIRE(fxEditor->getReadoutNameForTesting() == "PRESET");
+}
+
+TEST_CASE("FxEditorTest: Reset Neutral asks once, then resets every control", "[gui][fx_window]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	using namespace deluge::vst;
+
+	auto proc = std::make_unique<FxProcessor>();
+	proc->prepareToPlay(44100.0, 64);
+	std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+	auto* fxEditor = dynamic_cast<FxEditor*>(editor.get());
+	REQUIRE(fxEditor != nullptr);
+	auto& reset = fxEditor->getRackViewForTesting().getResetButton();
+
+	auto value = [&](const char* id) { return proc->getApvts().getRawParameterValue(id)->load(); };
+	setParamNorm(*proc, "wavefold", 0.42f);
+	setParamDenorm(*proc, "input_trim", -6.0f);
+	setParamDenorm(*proc, "output_trim", 3.0f);
+	setParamNorm(*proc, "dry_wet", 0.25f);
+	setParamDenorm(*proc, "master_bypass", 1.0f);
+
+	reset.onClick();
+	REQUIRE(reset.getButtonText() == "Sure?");
+	fxEditor->refreshForTesting();
+	REQUIRE(value("wavefold") == Catch::Approx(0.42f).margin(0.01));
+
+	for (int i = 0; i < 59; ++i) {
+		fxEditor->refreshForTesting();
+	}
+	REQUIRE(reset.getButtonText() == "Reset Neutral");
+	reset.onClick();
+	REQUIRE(reset.getButtonText() == "Sure?");
+
+	reset.onClick();
+	proc->flushPendingPresetForTesting();
+	REQUIRE(reset.getButtonText() == "Reset Neutral");
+	REQUIRE(fxEditor->getReadoutForTesting() == "INIT");
+	REQUIRE(value("wavefold") == Catch::Approx(0.0f).margin(0.01));
+	REQUIRE(value("input_trim") == Catch::Approx(0.0f).margin(0.01));
+	REQUIRE(value("output_trim") == Catch::Approx(0.0f).margin(0.01));
+	REQUIRE(value("dry_wet") == Catch::Approx(1.0f));
+	REQUIRE(value("master_bypass") < 0.5f);
+}
+
+TEST_CASE("FxEditorTest: a double-click returns a control to its default", "[gui][fx_window]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	using namespace deluge::vst;
+
+	auto proc = std::make_unique<FxProcessor>();
+	proc->prepareToPlay(44100.0, 64);
+	std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+	auto* fxEditor = dynamic_cast<FxEditor*>(editor.get());
+	REQUIRE(fxEditor != nullptr);
+	auto doubleClick = [](juce::Slider& slider) {
+		const auto now = juce::Time::getCurrentTime();
+		const juce::Point<float> at(5.0f, 5.0f);
+		slider.mouseDoubleClick(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at,
+		                                         juce::ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &slider, &slider,
+		                                         now, at, now, 2, false));
+	};
+
+	auto& rack = fxEditor->getRackViewForTesting();
+	const auto lpfDefault = proc->getApvts().getParameter("lpf_freq")->getDefaultValue();
+	setParamNorm(*proc, "lpf_freq", 0.35f);
+	doubleClick(rack.getLpfFreqKnob().slider());
+	REQUIRE(proc->getApvts().getParameter("lpf_freq")->getValue() == Catch::Approx(lpfDefault));
+
+	setParamDenorm(*proc, "input_trim", -6.0f);
+	REQUIRE(rack.getInputTrimSlider().getTextFromValue(-6.0) == "INPUT -6.0 dB");
+	doubleClick(rack.getInputTrimSlider());
+	REQUIRE(proc->getApvts().getRawParameterValue("input_trim")->load() == Catch::Approx(0.0f).margin(0.001));
 }

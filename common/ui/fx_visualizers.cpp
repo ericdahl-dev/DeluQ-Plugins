@@ -623,8 +623,8 @@ void CompScMeter::paintCompressor(juce::Graphics& g, juce::Rectangle<float> boun
 	auto grBar = r.removeFromTop(7.0f);
 	g.setColour(Theme::colour(0xff1A1F28u));
 	g.fillRoundedRectangle(grBar, 2.0f);
-	const float grAbs = std::clamp(std::abs(params_.compGrDb), 0.0f, 24.0f);
-	const float grNorm = grAbs / 24.0f;
+	const float grAbs = std::abs(params_.compGrDb);
+	const float grNorm = std::min(grAbs / 24.0f, 1.0f);
 	if (grNorm > 0.005f) {
 		const float fillW = grBar.getWidth() * grNorm;
 		g.setColour(Theme::colour(Theme::kPadAmber));

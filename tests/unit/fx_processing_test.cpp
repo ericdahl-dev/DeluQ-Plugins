@@ -910,3 +910,48 @@ TEST_CASE("FxProcessingTest: saved projects keep their parameter IDs and state f
 	CHECK(root->getChildByName("reverb") != nullptr);
 	CHECK(root->getChildByName("globalEffectable") != nullptr);
 }
+
+TEST_CASE("FxProcessingTest: the reverb is as loud against the dry sound as on a Deluge audio track", "[ws5][reverb]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	// Reverb RMS over dry RMS in dB, with separate white noise on each side and the send at its maximum
+	const auto reverbOverDryDb = [](int model) {
+		const auto render = [model](float send) {
+			deluge::vst::FxProcessor fx;
+			fx.prepareToPlay(44100.0, 64);
+			auto& apvts = fx.getApvts();
+			auto* modelParam = apvts.getParameter("reverb_model");
+			modelParam->setValueNotifyingHost(modelParam->convertTo0to1(static_cast<float>(model)));
+			apvts.getParameter("reverb_amount")->setValueNotifyingHost(send);
+			juce::Random noise(1234);
+			juce::AudioBuffer<float> audio(2, 64);
+			juce::MidiBuffer midi;
+			std::vector<double> out;
+			for (int b = 0; b < 4 * 44100 / 64; ++b) {
+				for (int i = 0; i < 64; ++i) {
+					audio.setSample(0, i, 0.1f * (noise.nextFloat() * 2.0f - 1.0f));
+					audio.setSample(1, i, 0.1f * (noise.nextFloat() * 2.0f - 1.0f));
+				}
+				fx.processBlock(audio, midi);
+				if (b >= 2 * 44100 / 64) { // the reverb has built up
+					for (int i = 0; i < 64; ++i) {
+						out.push_back(static_cast<double>(audio.getSample(0, i)));
+					}
+				}
+			}
+			fx.releaseResources();
+			return out;
+		};
+		const auto dry = render(0.0f);
+		const auto wet = render(1.0f);
+		double reverbSum = 0.0;
+		double drySum = 0.0;
+		for (std::size_t i = 0; i < dry.size(); ++i) {
+			reverbSum += (wet[i] - dry[i]) * (wet[i] - dry[i]);
+			drySum += dry[i] * dry[i];
+		}
+		return 10.0 * std::log10(reverbSum / drySum);
+	};
+	// Measured on an audio track in a whole song rendered by the firmware's engine
+	CHECK(reverbOverDryDb(0) == Catch::Approx(-0.46).margin(0.5));  // Freeverb
+	CHECK(reverbOverDryDb(1) == Catch::Approx(-10.75).margin(0.5)); // Mutable
+}

@@ -11,6 +11,8 @@ namespace {
 
 constexpr int kHeaderHeight = 68;
 constexpr int kWarningBannerHeight = 24;
+constexpr int kTimerHz = 20;
+constexpr int kInitArmedTicks = 3 * kTimerHz;
 
 } // namespace
 
@@ -71,6 +73,11 @@ SynthEditor::SynthEditor(SynthProcessor& proc) : AudioProcessorEditor(proc), pro
 	copyButton_.onClick = [this]() { copyXmlToClipboard(); };
 	saveButton_.onClick = [this]() { saveXmlFile(); };
 	resetButton_.onClick = [this]() {
+		if (initArmedTicks_ == 0) {
+			setInitArmed(true);
+			return;
+		}
+		setInitArmed(false);
 		processor_.resetToInitPatch();
 		warningDismissed_ = false;
 		lastDismissedWarning_.clear();
@@ -126,7 +133,9 @@ SynthEditor::SynthEditor(SynthProcessor& proc) : AudioProcessorEditor(proc), pro
 	}
 	refreshHeaderAndBanner();
 	resized();
-	startTimerHz(20);
+	// The knobs' value boxes were made before they had this window's look, so their font differs until they are told
+	sendLookAndFeelChange();
+	startTimerHz(kTimerHz);
 }
 
 SynthEditor::~SynthEditor() {
@@ -322,7 +331,13 @@ void SynthEditor::filesDropped(const juce::StringArray& files, int, int) {
 	}
 }
 
+void SynthEditor::setInitArmed(bool armed) {
+	initArmedTicks_ = armed ? kInitArmedTicks : 0;
+	resetButton_.setButtonText(armed ? "Sure?" : "Init");
+}
+
 void SynthEditor::loadXmlString(const juce::String& xml, const juce::String& patchName) {
+	setInitArmed(false);
 	const auto utf8 = xml.toStdString();
 	const auto nameUtf8 = patchName.toStdString();
 	(void)processor_.loadDelugeXmlPreset(utf8, nameUtf8);
@@ -348,6 +363,9 @@ void SynthEditor::timerCallback() {
 	levelMeter_.setLevels(processor_.getOutputLevelL(), processor_.getOutputLevelR());
 	if (hoverCountdownTicks_ > 0) {
 		--hoverCountdownTicks_;
+	}
+	if (initArmedTicks_ > 0 && --initArmedTicks_ == 0) {
+		setInitArmed(false);
 	}
 	refreshHeaderAndBanner();
 	if (mainView_) {

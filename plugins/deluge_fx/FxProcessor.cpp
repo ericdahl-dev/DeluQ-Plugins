@@ -416,10 +416,12 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 		delayState = fx_->createDelayWorkingState(paramManager_, false, anySoundIn);
 	}
 
+	// Song::renderAudio() sends each track to the reverb at half the level of its dry sound (volumePostFX >> 1)
+	const int32_t reverbAmountAdjust = paramNeutralValues[params::GLOBAL_REVERB_AMOUNT] >> 1;
+
 	if (modFxActive || eqActive || delayState.doDelay) {
 		const q31_t verbAmount = reverbActive
-		                             ? getFinalParameterValueVolume(paramNeutralValues[params::GLOBAL_REVERB_AMOUNT],
-		                                                            cableToLinearParamShortcut(reverbSendRaw))
+		                             ? getFinalParameterValueVolume(reverbAmountAdjust, cableToLinearParamShortcut(reverbSendRaw))
 		                             : 0;
 		// Bypass GlobalEffectable::getActiveModFXType hardware-knob trap using our VstFxHost override
 		const ModFXType modFXTypeNow = fx_->getActiveModFXType(&paramManager_);
@@ -505,8 +507,7 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 	if (reverbActive || applyVolumePan || filtersEngaged || srrOrBitcrushActive || modFxActive) {
 		const int32_t postReverbVolume = paramNeutralValues[params::GLOBAL_VOLUME_POST_REVERB_SEND];
 		const int32_t revSendAmount =
-		    reverbActive ? getFinalParameterValueVolume(paramNeutralValues[params::GLOBAL_REVERB_AMOUNT],
-		                                                cableToLinearParamShortcut(reverbSendRaw))
+		    reverbActive ? getFinalParameterValueVolume(reverbAmountAdjust, cableToLinearParamShortcut(reverbSendRaw))
 		                 : 0;
 		const int32_t userVol = (volumeParam != 0)
 		                            ? getFinalParameterValueVolume(134217728, cableToLinearParamShortcut(volumeParam))
@@ -519,7 +520,8 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 			                                revSendAmount, panParam >> 1, false);
 		}
 		if (reverbActive || (modFxActive && fx_->getActiveModFXType(&paramManager_) == ModFXType::GRAIN)) {
-			ctx_->reverb.setPanLevels(ONE_Q31 >> 1, ONE_Q31 >> 1);
+			// The firmware's reverbOutputVolume in renderReverb() with no sidechain ducking: (2^29 >> 15) * (2^29 >> 14)
+			ctx_->reverb.setPanLevels(1 << 29, 1 << 29);
 			ctx_->reverb.process(std::span<int32_t>(ctx_->reverbMemory.data(), n), wetSpan);
 		}
 	}

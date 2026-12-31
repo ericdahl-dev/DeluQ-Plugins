@@ -1,5 +1,6 @@
 // DeluQ's window, as built: what it draws in each state, that every text fits and can be read, the mouse, the keyboard, the strip's words
-// and what a screen reader is told. DELUQ_PICTURES=<folder> writes a picture of each state, at 1x and 2x, under the design's own names.
+// and what a screen reader is told. DELUQ_PICTURES=<folder> writes a picture of each state, at 1x and 2x, at 100 % and
+// at the 125 % that the window first opens at, under the design's own names.
 #include "DeluqEditor.h"
 #include "deluq_test_tools.h"
 #include <map>
@@ -339,13 +340,18 @@ TEST_CASE("DeluQ window: every state that the design draws has its words", "[del
 			CHECK(shop.says() == at->second);
 		}
 		if (folder != nullptr) {
-			for (int const scale : {1, 2}) {
-				auto const file = juce::File(folder).getChildFile(juce::String(scale) + "x").getChildFile(juce::String(name) + ".png");
-				REQUIRE(file.getParentDirectory().createDirectory());
-				file.deleteFile();
-				juce::FileOutputStream out(file);
-				REQUIRE(juce::PNGImageFormat().writeImageToStream(shop.picture(float(scale)), out));
+			for (int const percent : {100, 125}) { // 125: the size it first opens at
+				shop.editor->setSize(720 * percent / 100, 360 * percent / 100);
+				for (int const scale : {1, 2}) {
+					auto const size = juce::String(scale) + "x" + (percent == 100 ? juce::String() : "-" + juce::String(percent));
+					auto const file = juce::File(folder).getChildFile(size).getChildFile(juce::String(name) + ".png");
+					REQUIRE(file.getParentDirectory().createDirectory());
+					file.deleteFile();
+					juce::FileOutputStream out(file);
+					REQUIRE(juce::PNGImageFormat().writeImageToStream(shop.picture(float(scale)), out));
+				}
 			}
+
 		}
 	}
 }
