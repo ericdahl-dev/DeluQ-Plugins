@@ -69,8 +69,10 @@ void SpaceProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce
 
 double SpaceProcessor::getTailLengthSeconds() const {
 	auto const settings = parameters_.settings();
-	bool const isFrozen = settings.effect == Effect::haze && settings.freeze;
-	return isFrozen ? std::numeric_limits<double>::infinity() : 12.0; // DeluQ too runs both for 12 s at the longest
+	// HAZE's feedback can go round for ever: with dense grains it does at 35 % already. A reverb's largest rooms ring for a minute or more
+	bool const goesOn = settings.effect == Effect::haze ? settings.freeze || settings.haze.get(hosted::haze::Control::feedback) > 0
+	                                                    : settings.reverb.room > 0.75f;
+	return goesOn ? std::numeric_limits<double>::infinity() : 12.0;
 }
 
 juce::AudioProcessorEditor* SpaceProcessor::createEditor() {

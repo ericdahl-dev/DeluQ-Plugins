@@ -274,8 +274,8 @@ TEST_CASE("DeluQ Space: an echo is in time with the host, later by what the plug
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Head head;
 	head.bpm = 100;
-	for (double const rate : {44100.0, 48000.0, 88200.0, 96000.0}) {
-		for (int const block : {64, 100, 512}) {
+	for (double const rate : {44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0}) {
+		for (int const block : {32, 64, 100, 512, 4096}) {
 			INFO(rate << " Hz, blocks of " << block);
 			SpaceProcessor plugin;
 			plugin.setPlayHead(&head);
@@ -523,6 +523,9 @@ TEST_CASE("DeluQ Space: bypassed it is silent, and stopped it forgets", "[space]
 		plugin.processBlock(audio, midi);
 	}
 	CHECK(audio.getMagnitude(0, 512) > 0);
+	juce::AudioBuffer<float> none(2, 0);
+	plugin.processBlock(none, midi);
+	plugin.processBlockBypassed(none, midi);
 	fill(0.5f);
 	plugin.processBlockBypassed(audio, midi);
 	CHECK(audio.getMagnitude(0, 512) == 0);
@@ -531,6 +534,44 @@ TEST_CASE("DeluQ Space: bypassed it is silent, and stopped it forgets", "[space]
 		audio.clear();
 		plugin.processBlock(audio, midi);
 		CHECK(audio.getMagnitude(0, 512) == 0);
+	}
+}
+
+TEST_CASE("DeluQ Space: it sounds no longer than it says", "[space]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	// The loudest in the second that begins 12 s after what was sent has ended
+	auto const after12 = [](juce::AudioProcessor& plugin) {
+		auto const heard = played(plugin, noise(0.5f, 14 * 44100));
+		float peak = 0;
+		for (size_t i = 13 * 44100; i < heard.size(); i++) {
+			peak = std::max(peak, std::abs(heard[i].l));
+		}
+		return peak;
+	};
+	for (int mode = 0; mode < 2; mode++) {
+		juce::String const one = mode == 0 ? "Grain " : "Echo ";
+		INFO(one);
+		SpaceProcessor plugin;
+		set(plugin, "Effect", 1);
+		set(plugin, "HAZE Mode", float(mode));
+		set(plugin, one + "Reverb", 100);
+		set(plugin, one + "Feedback", 0);
+		CHECK(plugin.getTailLengthSeconds() == 12);
+		CHECK(after12(plugin) < 0.0001f);
+		set(plugin, one + "Feedback", 100);
+		CHECK(std::isinf(plugin.getTailLengthSeconds()));
+		CHECK(after12(plugin) > 0.01f);
+	}
+	for (int model = 0; model < 3; model++) {
+		INFO("model " << model);
+		SpaceProcessor plugin;
+		set(plugin, "Reverb Model", float(model));
+		set(plugin, "Reverb Damping", 0);
+		set(plugin, "Reverb Room", 0.75f);
+		CHECK(plugin.getTailLengthSeconds() == 12);
+		CHECK(after12(plugin) < 0.0001f);
+		set(plugin, "Reverb Room", 1);
+		CHECK(std::isinf(plugin.getTailLengthSeconds()));
 	}
 }
 

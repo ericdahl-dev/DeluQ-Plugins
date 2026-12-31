@@ -35,7 +35,7 @@ installs beside.
 ## DeluQ Space
 
 It goes on a return track, one for the reverb and one for HAZE: the first parameter, Effect, says which it is. Only what the effect
-gives back comes out, never what was sent. It has been tested by CI, not yet heard in a DAW.
+gives back comes out, never what was sent. It is stereo in and stereo out, with no mono form. It has been tested by CI, not yet heard in a DAW.
 
 - **Levels:** a send of 0 dB in the DAW is a send of 50 on DeluQ. Between them a DeluQ send of x is 40 log10(x / 50) dB. The reverb adds
   left and right and takes the 18.06 dB off that the engine does; HAZE is stereo and as loud as in the song.
@@ -49,7 +49,7 @@ gives back comes out, never what was sent. It has been tested by CI, not yet hea
   tempo. Freeze holds the last second; it isn't saved with the set, as on DeluQ. A frozen echo always repeats the newest part: AT FREEZE's
   steps back aren't in it.
 - **In a set** it holds a text with the song file's own `<reverb>` and `<deluqHaze>` elements in it, `<deluqSpace version="1" effect="0">`
-  around them. What makes a set can copy the two from the song. effect is 0 for the reverb and 1 for HAZE.
+  around them. The version refuses nothing: a released name keeps its meaning and something new gets a new name. What makes a set can copy the two from the song. effect is 0 for the reverb and 1 for HAZE.
 - **IDs, which don't change:** manufacturer `Dluq`, plugin `Dlsp`, bundle `dev.ericdahl.deluq.space`, VST3 class
   `ABCDEF019182FAEB446C7571446C7370`. (DeluQ: `Dluq`, `Dlq1`, `dev.ericdahl.deluq.plugin`, `ABCDEF019182FAEB446C7571446C7131`.) The parameters' numbers are in `SpaceParameters.cpp`. Tests hold them all.
 
