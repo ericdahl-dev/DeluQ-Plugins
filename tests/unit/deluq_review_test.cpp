@@ -485,7 +485,7 @@ TEST_CASE("DeluQ: a key begun twice ends when it is let go of", "[deluq][audio][
 	auto const [synth, name] = GENERATE(table<std::string, std::string>(
 	    {{"MINI", "A01 FAT BASS"}, {"303", "A02 ACID"}, {"M24", "M01 RUBBER BASS"}, {"M24", "M11 PIPES"}, {"FM1-8P", "T17 SOUNDTRACK"}}));
 	enum { OneChannel, TwoChannels, Pedal };
-	int const way = GENERATE(OneChannel, TwoChannels, Pedal);
+	int const way = GENERATE(int(OneChannel), int(TwoChannels), int(Pedal));
 	INFO(name << (way == OneChannel ? ", on one channel" : way == TwoChannels ? ", on two channels" : ", with the pedal down"));
 	SynthProcessor plugin;
 	plugin.deluq().model.choosePreset(presetNamed(synth, name));
