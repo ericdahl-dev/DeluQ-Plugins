@@ -161,6 +161,17 @@ TEST_CASE("DeluQ Put back 5: a set's own sound counts without a knob, one of the
 	CHECK(other.offered() == "Put back brings the set's own D02 SNARE.");
 }
 
+TEST_CASE("DeluQ Put back 5: a preset with another filter around it is a set's own sound too", "[deluq][putback]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	Window window;
+	std::ifstream in(std::string(DELUGE_VST_FIXTURES_DIR) + "/deluq_saved_drum.xml", std::ios::binary); // the trial let one turn the filter
+	load(window.plugin, {std::istreambuf_iterator<char>(in), {}});
+	CHECK(window.model.name() == "D02 SNARE");
+	CHECK(window.model.preset() == -1);
+	window.model.step(1);
+	CHECK(window.said() == "Loaded D01 KICK. The set's own D02 SNARE is gone.");
+}
+
 TEST_CASE("DeluQ Put back 6: it goes to its synth, and the others stay as they were left", "[deluq][putback]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Window window;
