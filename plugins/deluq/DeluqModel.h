@@ -160,8 +160,7 @@ private:
 	std::optional<Sound> beforeModel_; ///< while MODEL is held
 	std::vector<float> chosenModels_;  ///< by the window in this hold
 	Knob::Word modelBefore_;
-	int modelTold_ = -1; ///< the model whose places the host was told
-	int modelSeen_ = -1; ///< and the one that MODEL stood at when it was looked at last
+	int modelSeen_ = -1; ///< the model when tick() looked last
 	uint32_t modelSeenAt_ = 0;
 	std::atomic<int> windowWidth_{kFirstWidth};
 };

@@ -187,7 +187,6 @@ Error Model::play(Sound const& sound, Assets const& assets) {
 	fromSet_ = sound.fromSet;
 	changes_++;
 	beforeModel_.reset();
-	modelTold_ = modelSeen_ = asked_.mapPlaceNow(knobs_);
 	for (int i = 0; i < kKnobs; i++) {
 		forHost(i, ForHost::Tell);
 	}
@@ -473,7 +472,6 @@ void Model::letOthersGo(Sound const& before) {
 		knobs_[i].show(asked_.placeOfPreset(i, knobs_));
 		forHost(i, ForHost::Tell);
 	}
-	modelTold_ = modelSeen_ = asked_.mapPlaceNow(knobs_);
 	say({});
 	if (Loss const loss = lossOf(before, 1); loss.any()) {
 		say({.kind = Event::Kind::Model, .name = modelName(), .other = before.model, .loss = loss});
@@ -496,13 +494,14 @@ void Model::tick() {
 		modelSeen_ = model;
 		modelSeenAt_ = clockMs();
 	}
-	if (model != modelTold_ && clockMs() - modelSeenAt_ >= kModelRests) {
-		modelTold_ = model;
-		for (int i = 1; i < kKnobs; i++) {
-			if (!knobs_[i].word().set()) {
-				knobs_[i].show(asked_.placeOfPreset(i, knobs_));
-				forHost(i, ForHost::Tell);
-			}
+	if (clockMs() - modelSeenAt_ < kModelRests) {
+		return;
+	}
+	// Each place by itself, and not only after a change that was seen: the host may move MODEL while the window's hand is at work
+	for (int i = 1; i < kKnobs; i++) {
+		if (float const place = asked_.placeOfPreset(i, knobs_); !knobs_[i].word().set() && knobs_[i].word().value != place) {
+			knobs_[i].show(place);
+			forHost(i, ForHost::Tell);
 		}
 	}
 }

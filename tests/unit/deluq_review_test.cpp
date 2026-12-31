@@ -258,6 +258,28 @@ TEST_CASE("DeluQ: a hold of MODEL lets go of the others only for a model chosen 
 	}
 }
 
+// Found by the wild session: the host moved MODEL while the window worked the places out, and moved it back
+TEST_CASE("DeluQ: an unset knob comes to stand where the model has it, whatever came between", "[deluq][m24][review]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	Clock clock;
+	SynthProcessor plugin;
+	auto& model = plugin.deluq().model;
+	model.choosePreset(presetNamed("M24", "M02 SOFT BRASS"));
+	model.tick();
+	float const own = plugin.getParameters()[1]->getValue();
+	plugin.deluq().knobs[1].show(own > .5f ? .1f : .9f);
+	Host host(plugin);
+	clock += 600;
+	model.tick();
+	clock += 600;
+	model.tick();
+	CHECK(plugin.getParameters()[1]->getValue() == own);
+	host.heard.clear();
+	clock += 600;
+	model.tick();
+	CHECK(host.heard.empty());
+}
+
 // ---- 8: a save from another thread
 
 TEST_CASE("DeluQ: a save on another thread has a change of MODEL whole or not at all", "[deluq][saved][m24][review]") {
