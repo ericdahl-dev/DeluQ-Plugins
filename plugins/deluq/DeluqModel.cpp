@@ -252,12 +252,14 @@ void Model::choosePreset(int preset) {
 
 void Model::step(int by) {
 	std::lock_guard const lock(mutex_);
-	if (synth_ < 0) {
-		return;
+	if (synth_ >= 0) {
+		choosePreset(neighbor(by));
 	}
-	auto const [first, count] = presetsOf(synth_);
-	int const at = preset_ < 0 ? (by > 0 ? 0 : count - 1) : (preset_ - first + by + count) % count;
-	choosePreset(first + at);
+}
+int Model::neighbor(int by) const {
+	std::lock_guard const lock(mutex_);
+	auto const [first, count] = presetsOf(std::max(synth_, 0));
+	return first + (preset_ < 0 ? (by > 0 ? 0 : count - 1) : (preset_ - first + by + count) % count);
 }
 
 Error Model::load(std::string_view xml, std::string_view name) {

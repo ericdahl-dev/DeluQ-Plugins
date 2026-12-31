@@ -5,20 +5,25 @@ add_executable(deluq_plugin_tests
     unit/deluq_plugin_test.cpp
     unit/deluq_knobs_test.cpp
     unit/deluq_put_back_test.cpp
+    unit/deluq_window_test.cpp
     rt_safety/rt_global_new_trap.cpp
     ../plugins/deluq/DeluqAsked.cpp
     ../plugins/deluq/DeluqEditor.cpp
+    ../plugins/deluq/DeluqFace.cpp
+    ../plugins/deluq/DeluqHelp.cpp
     ../plugins/deluq/DeluqKnobs.cpp
     ../plugins/deluq/DeluqModel.cpp
+    ../plugins/deluq/DeluqPen.cpp
     ../plugins/deluq/DeluqPlugin.cpp
     ../plugins/deluq/DeluqPresetList.cpp
+    ../plugins/deluq/DeluqWindow.cpp
     ../plugins/deluq/DeluqWords.cpp
     ../plugins/deluge_synth/SynthProcessor.cpp
 )
-target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 JucePlugin_Name="DeluQ"
+target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 DELUQ_VERSION="${DELUQ_VERSION}" JucePlugin_Name="DeluQ"
     DELUGE_VST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 target_include_directories(deluq_plugin_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq)
-target_link_libraries(deluq_plugin_tests PRIVATE DeluqPresets deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
+target_link_libraries(deluq_plugin_tests PRIVATE DeluqFonts DeluqPresets deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
 if(NOT (DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     catch_discover_tests(deluq_plugin_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
 endif()

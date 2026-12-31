@@ -18,12 +18,13 @@ DAW. Names, parameters and saved state will change.
 - **DeluQ**, the plugin (`plugins/deluq`): DeluQ's six synths, FM1-8P, 303, MINI, DRUM, RXL and M24, with their presets. One synth
   at a time in each. A host sees eight parameters, Knob 1 to Knob 8, which are the synth's eight live controls as on DeluQ; the
   text of a value says what it is ("CUTOFF 442 Hz"). The synths themselves are in `engine/hosted`, whose README has the rules for
-  the eight under "Numbers for a host".
+  the eight under "Numbers for a host". Its window has a face for each synth; it is drawn without a screen by the tests, and
+  `DELUQ_PICTURES=<folder>` with `deluq_plugin_tests "[window]"` writes a picture of each state.
 
 ## What is planned
 
 1. A build for Macs with Apple silicon that is known to work in a DAW, and a signed one.
-2. A window of its own design with eight knobs, then full editing, synth by synth.
+2. Full editing in the window, synth by synth. It has the eight knobs now.
 3. The song's reverb and HAZE as effects for return tracks.
 
 The Deluge's own synths aren't in DeluQ. For those there is [deluge-vst](https://github.com/wargoth/deluge-vst), which this

@@ -14,6 +14,7 @@ DelugeSynth and DelugeFX, another developer's plugins, and doesn't touch them.
    ```
 
 4. In Ableton Live open Settings, Plug-Ins, turn on "Use VST3 Plug-In System Folders", and press Rescan.
-5. Put DeluQ on a MIDI track and play. Press the preset's name for the others, by synth, or drop a DeluQ preset file on the window.
+5. Put DeluQ on a MIDI track and play. Choose a synth at the top of its window and a preset beside it, or drop a DeluQ
+   preset file on the window. Its eight controls are Knob 1 to Knob 8 in Live, for automation and mapping.
 
 To remove it, delete the file from that folder.

@@ -14,6 +14,12 @@ Changes to files of others were made for DeluQ Plugins from December 29, 2026 on
 | `engine/hosted/rxl` | see `NOTICE.md` and `PIN.md` there | GPL-3.0-only (`LICENSE` there) | yes, see there |
 | `engine/hosted/m24` | see `PIN.md` there | MIT for the models | see there |
 | `engine/hosted/haze` | see `PIN.md` there | MIT for its sound | see there |
+| `plugins/deluq/fonts/BarlowSemiCondensed-*.ttf` | [Barlow](https://github.com/jpt/barlow), The Barlow Project Authors | OFL-1.1 (`OFL-Barlow.txt` there) | no |
+| `plugins/deluq/fonts/SairaSemiCondensed-SemiBold.ttf` | [Saira](https://github.com/Omnibus-Type/Saira), The Saira Project Authors | OFL-1.1 (`OFL-Saira.txt` there), "Saira" is a reserved name | no |
+| `plugins/deluq/fonts/Jost-SemiBold.ttf` | [Jost](https://github.com/indestructible-type), The Jost Project Authors | OFL-1.1 (`OFL-Jost.txt` there) | yes: cut from the variable font at weight 600 |
+| `plugins/deluq/fonts/ChakraPetch-SemiBold.ttf` | [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch), The Chakra Petch Project Authors | OFL-1.1 (`OFL-ChakraPetch.txt` there) | no |
+
+The licenses travel with the plugin, in `Contents/Resources/Licenses` of its bundle.
 
 The build downloads JUCE (AGPL-3.0, or its commercial license), argon, simde, etl, Microsoft GSL and r8brain-free-src (MIT) and
 Catch2 (BSL-1.0), at the versions in `CMakeLists.txt`.

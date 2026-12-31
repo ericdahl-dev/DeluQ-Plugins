@@ -1,31 +1,35 @@
-// DeluQ's window, a plain one until its page with eight knobs is designed: which preset plays, the presets that come with the plugin by
-// synth, and a file from elsewhere by the button or dropped on the window.
+// DeluQ's editor: the window (DeluqWindow) at any size from 720 x 360 to twice that, and what only a plugin's editor can do.
 #pragma once
+#include "DeluqWindow.h"
 #include "plugins/deluge_synth/SynthProcessor.h"
-#include <juce_audio_utils/juce_audio_utils.h>
-#include <memory>
 
 namespace deluq {
 
-class DeluqEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer {
+class DeluqEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget {
 public:
 	explicit DeluqEditor(deluge::vst::SynthProcessor& processor);
+	~DeluqEditor() override;
 
-	void paint(juce::Graphics& g) override;
+	Window& window() { return window_; }
+
 	void resized() override;
-	bool isInterestedInFileDrag(juce::StringArray const& files) override;
-	void filesDropped(juce::StringArray const& files, int x, int y) override;
+	void paint(juce::Graphics&) override {}
+	bool isInterestedInFileDrag(juce::StringArray const& files) override { return window_.isInterestedInFileDrag(files); }
+	void fileDragEnter(juce::StringArray const& files, int x, int y) override { window_.fileDragEnter(files, x, y); }
+	void fileDragExit(juce::StringArray const& files) override { window_.fileDragExit(files); }
+	void filesDropped(juce::StringArray const& files, int x, int y) override { window_.filesDropped(files, x, y); }
 
 private:
-	void timerCallback() override;
-	void showPresets();
-	void chooseFile();
+	/// The corner that sizes the window has no lines of its own: they would lie over the word beside it.
+	struct Plain final : juce::LookAndFeel_V4 {
+		void drawCornerResizer(juce::Graphics&, int, int, bool, bool) override {}
+	};
+	[[nodiscard]] bool fits(int percent) const;
 
-	deluge::vst::SynthProcessor& processor_;
+	Plain plain_;
+	juce::ComponentBoundsConstrainer limits_;
 	Model& model_;
-	juce::TextButton preset_, previous_{"<"}, next_{">"}, open_{"Load file..."};
-	juce::Label said_;
-	std::unique_ptr<juce::FileChooser> chooser_;
+	Window window_;
 };
 
 } // namespace deluq

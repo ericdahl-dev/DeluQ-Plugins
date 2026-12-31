@@ -145,6 +145,7 @@ jobs:
           done
           cp -R plugins/deluq/presets out/Presets
           cp docs/install-mac.md LICENSE NOTICE.md out/
+          cp -R out/DeluQ.vst3/Contents/Resources/Licenses out/Licenses
           ditto -c -k out deluq-plugins-mac.zip
       - uses: actions/upload-artifact@v4
         with:
