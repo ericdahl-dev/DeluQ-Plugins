@@ -3,25 +3,34 @@
 //   trial_host synth <DelugeSynth.vst3> <rate> <block> <seconds> <one|threads> <preset.xml> <notes> <out.raw> [<preset> <notes> <out> ...]
 //   trial_host fx <DelugeFX.vst3> <rate> <block> <in.raw> <state.xml> <out.raw>
 // "threads" renders every instance on a thread of its own, all of them at once, as a host with several cores does.
-// notes: "tick length note velocity" a line, 96 ticks a beat; the transport runs at 120 BPM from the first sample.
+// block: a size, or several with commas between ("64,700,1"), which the blocks then have in turn.
+// notes: "tick length note velocity" a line, 96 ticks a beat; a tick may have a fraction. The transport runs from the first sample at
+// 120 BPM, or at PT_BPM. PT_SAVE names a file for the state the first instance would save in a set; it can be given as a preset.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <thread>
 #include <vector>
 
 namespace {
+double tempo() {
+	char const* const bpm = std::getenv("PT_BPM");
+	return bpm != nullptr ? std::atof(bpm) : 120.0;
+}
 struct Head final : juce::AudioPlayHead {
 	double seconds = 0;
+	double const bpm = tempo();
 	juce::Optional<PositionInfo> getPosition() const override {
 		PositionInfo p;
-		p.setBpm(120.0);
+		p.setBpm(bpm);
 		p.setIsPlaying(true);
-		p.setPpqPosition(seconds * 2);
+		p.setPpqPosition(seconds * bpm / 60);
 		p.setTimeInSeconds(seconds);
 		p.setTimeSignature(TimeSignature{4, 4});
 		return p;
@@ -51,6 +60,7 @@ struct Instance {
 			midi.addEvent(events[next].message, (int)(events[next].at - at));
 		}
 		head.seconds = (double)at / rate;
+		buffer.setSize(2, frames, false, false, true);
 		buffer.clear();
 		auto const before = std::chrono::steady_clock::now();
 		plugin->processBlock(buffer, midi);
@@ -132,7 +142,14 @@ int main(int argc, char** argv) {
 		return 2;
 	}
 	double const rate = std::atof(argv[3]), length = std::atof(argv[5]);
-	int const block = std::atoi(argv[4]);
+	std::vector<int> blocks;
+	{
+		std::istringstream sizes(argv[4]);
+		for (std::string size; std::getline(sizes, size, ',');) {
+			blocks.push_back(std::max(1, std::atoi(size.c_str())));
+		}
+	}
+	int const block = *std::max_element(blocks.begin(), blocks.end());
 	bool const threads = std::string(argv[6]) == "threads";
 	std::vector<std::unique_ptr<Instance>> all;
 	for (int a = 7; a + 2 < argc; a += 3) {
@@ -148,13 +165,25 @@ int main(int argc, char** argv) {
 			one->plugin->releaseResources();
 			one->plugin = std::move(next);
 		}
+		if (char const* path = std::getenv("PT_SAVE"); path != nullptr && all.empty()) {
+			juce::MemoryBlock saved, component;
+			one->plugin->getStateInformation(saved);
+			auto const root = juce::AudioProcessor::getXmlFromBinary(saved.getData(), (int)saved.getSize());
+			if (root == nullptr || root->getChildByName("IComponent") == nullptr
+			    || !component.fromBase64Encoding(root->getChildByName("IComponent")->getAllSubText())) {
+				std::fprintf(stderr, "no state from the plugin\n");
+				return 1;
+			}
+			std::ofstream(path, std::ios::binary).write((char const*)component.getData(), (std::streamsize)component.getSize());
+		}
 		one->plugin->setPlayHead(&one->head);
 		one->buffer.setSize(2, block);
 		std::ifstream notes(argv[a + 1]);
-		double const perTick = rate * 60 / 120 / 96;
-		for (int64_t tick, len, note, velocity; notes >> tick >> len >> note >> velocity;) {
-			one->events.push_back({std::llround((double)tick * perTick), juce::MidiMessage::noteOn(1, (int)note, (juce::uint8)velocity)});
-			one->events.push_back({std::llround((double)(tick + len) * perTick), juce::MidiMessage::noteOff(1, (int)note)});
+		double const perTick = rate * 60 / tempo() / 96;
+		double tick, len;
+		for (int note, velocity; notes >> tick >> len >> note >> velocity;) {
+			one->events.push_back({std::llround(tick * perTick), juce::MidiMessage::noteOn(1, note, (juce::uint8)velocity)});
+			one->events.push_back({std::llround((tick + len) * perTick), juce::MidiMessage::noteOff(1, note)});
 		}
 		std::stable_sort(one->events.begin(), one->events.end(), [](Event const& x, Event const& y) {
 			return x.at != y.at ? x.at < y.at : x.message.isNoteOff() && !y.message.isNoteOff();
@@ -170,8 +199,9 @@ int main(int argc, char** argv) {
 				ready++;
 				while (ready < (int)all.size()) {
 				}
-				for (int64_t at = 0; at < frames; at += block) {
-					one->block(at, block, rate);
+				size_t turn = 0;
+				for (int64_t at = 0; at < frames; at += blocks[turn++ % blocks.size()]) {
+					one->block(at, blocks[turn % blocks.size()], rate);
 				}
 			});
 		}
@@ -180,9 +210,10 @@ int main(int argc, char** argv) {
 		}
 	}
 	else {
-		for (int64_t at = 0; at < frames; at += block) {
+		size_t turn = 0;
+		for (int64_t at = 0; at < frames; at += blocks[turn++ % blocks.size()]) {
 			for (auto& one : all) {
-				one->block(at, block, rate);
+				one->block(at, blocks[turn % blocks.size()], rate);
 			}
 		}
 	}
