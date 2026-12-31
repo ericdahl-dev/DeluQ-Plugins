@@ -84,6 +84,8 @@ public:
 	bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
 	void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
 	using juce::AudioProcessor::processBlock;
+	void processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
+	using juce::AudioProcessor::processBlockBypassed;
 
 	juce::AudioProcessorEditor* createEditor() override;
 	bool hasEditor() const override { return true; }
@@ -192,6 +194,8 @@ private:
 	                          std::span<const BlockResampler::TimedMidiEvent> chunkEvents);
 	/// The level the reverb comes back at, dipping with the sound's own sidechain.
 	int32_t renderReverbSidechain(int32_t sideChainHitPending, std::size_t numSamples);
+	void takeMidi(const juce::MidiBuffer& midiMessages);
+	void releaseKey(ModelStackWithThreeMainThings* ms, int note);
 	void handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, ModelStackWithThreeMainThings* ms);
 	void applyPendingPresetOnAudioThread();
 	/// Queues the preset for the audio thread, or applies it here when audio is stopped. Caller holds nonRtStateMutex_.
@@ -225,7 +229,6 @@ private:
 	bool arpBypass_{false};
 	bool stutterTrigger_{false};
 	bool wasTransportPlaying_{false};
-	int64_t lastSidechainSyncStep_{-1};
 	int64_t lastArpSyncTick_{-1};
 	double chunkPpqAccumulator_{0.0};
 	uint32_t lastConsumedSideChainHitTime_{0};

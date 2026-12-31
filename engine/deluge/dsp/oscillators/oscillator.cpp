@@ -90,6 +90,7 @@ Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int
 			doOscSync = true;
 
 			uint32_t pulseWidthAbsolute = ((int32_t)pulseWidth >= 0) ? pulseWidth : -pulseWidth;
+			pulseWidthAbsolute = std::min<uint32_t>(pulseWidthAbsolute, 2147483647u); // VST: 2^31 would divide by zero
 
 			resetterPhase = phase;
 			resetterPhaseIncrement = phaseIncrement;
@@ -139,8 +140,8 @@ doOscSyncSetup:
 
 		resetterDivideByPhaseIncrement = // You should >> 47 if multiplying by this.
 		    (uint32_t)2147483648u
-		    / (uint16_t)((resetterPhaseIncrement + 65535)
-		                 >> 16); // Round resetterPhaseIncrement up first, so resetterDivideByPhaseIncrement gets a tiny
+		    / std::max<uint32_t>(1u, (uint16_t)((resetterPhaseIncrement + 65535)
+		                 >> 16)); // VST: never 0. Round resetterPhaseIncrement up first, so resetterDivideByPhaseIncrement gets a tiny
 		                         // bit smaller, so things multiplied by it don't get a bit too big and overflow.
 	}
 

@@ -313,6 +313,9 @@ void Arpeggiator::noteOn(ArpeggiatorSettings* settings, int32_t noteCode, int32_
 		// channels.
 		for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
 			arp_note->outputMemberChannel[n] = MIDI_CHANNEL_NONE;
+			// VST: a note that probability skips keeps these, and what was in memory could be another note, still pending
+			arp_note->noteCodeOnPostArp[n] = ARP_NOTE_NONE;
+			arp_note->noteStatus[n] = ArpNoteStatus::OFF;
 		}
 		// Update expression values
 		for (int32_t m = 0; m < kNumExpressionDimensions; m++) {

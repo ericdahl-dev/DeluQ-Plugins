@@ -74,4 +74,8 @@ High-pass ladder filter, from DelugeFirmware `main` (`794d09c6a`, #5538), not in
 
 Arpeggiator (`4a3e8a5`):
 - `modulation/arpeggiator.cpp`: clamps the rhythm index to `kMaxPresetArpRhythm` before reading `arpRhythmPatterns`.
+- `modulation/arpeggiator.cpp`: clears the note codes and status of a new key's entry. With the arpeggiator off, a key that note probability skipped kept what was in memory, which could start another note that never ended. Drop this when `release/1.3` has it.
+- `processing/render_wave.h`, `dsp/oscillators/oscillator.cpp`: oscillator sync no longer divides by zero or runs past its buffer at the lowest pitches, nor with the pulse width at its lowest end.
+- `dsp/reverb/freeverb/freeverb.hpp`: its settings start at 0, since the constructor counts with them before it sets them.
+- `dsp/reverb/freeverb/freeverb.cpp`, `dsp/filter/lpladder.cpp`, `dsp/delay/delay_buffer.cpp`, `dsp/compressor/rms_feedback.h`: clamp floating-point values before they become integers, as the hardware does by itself.
 - `modulation/arpeggiator.h`: adds the read-only `getCurrentSequenceStepIndex()` getter for UI telemetry.
