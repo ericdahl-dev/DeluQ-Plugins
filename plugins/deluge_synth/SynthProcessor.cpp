@@ -275,6 +275,9 @@ void SynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 	{
 		ScopedEngineContext scope(*ctx_);
 		sound_->prepare();
+#if DELUQ_PLUGIN
+		deluq_.swap.reset();
+#endif
 		ctx_->stutterer.prepare();
 		applyPendingPresetOnAudioThread();
 		const uint32_t patSeq = notePatternPendingSeq_.load(std::memory_order_acquire);
@@ -323,6 +326,9 @@ void SynthProcessor::releaseResources() {
 	hasConsumedSideChainHit_ = false;
 	lastConsumedSideChainHitTime_ = 0;
 	resampler_.reset();
+#if DELUQ_PLUGIN
+	deluq_.swap.reset();
+#endif
 	drainRetiredSnapshots();
 }
 
@@ -460,6 +466,7 @@ void SynthProcessor::internalChunkCallback(void* userData, std::span<const Stere
 		if (self->deluq_.swap.isOver()) {
 			self->applyPendingPresetOnAudioThread();
 			self->deluq_.swap.end();
+			self->deluq_.knobs.play(self->livePresetGen_, *self->paramManager_.getUnpatchedParamSet());
 		}
 #endif
 		std::size_t due = 0;
@@ -626,7 +633,7 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 
 void SynthProcessor::handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, ModelStackWithThreeMainThings* ms) {
 #if DELUQ_PLUGIN
-	if (deluq_.silent || deluq_.swap.keeps(ev)) {
+	if (deluq_.swap.keeps(ev) || (deluq_.silent && (ev.status & 0xF0u) == 0x90u && ev.data2 > 0)) {
 		return;
 	}
 #endif
@@ -1307,6 +1314,7 @@ void SynthProcessor::getStateInformation(juce::MemoryBlock& destData) {
 	if (deluq_.model.saveAsItCame(destData)) {
 		return;
 	}
+	auto const deluqWhole = deluq_.model.whole();
 #endif
 	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
 	drainRetiredSnapshots();

@@ -43,7 +43,7 @@ public:
 
 	// ---- what the player does
 	void chooseSynth(int synth);
-	void choosePreset(int preset); ///< of presets()
+	void choosePreset(int preset); ///< of presets(); nothing for a number that none has
 	void step(int by);             ///< within the synth; after the last the first
 	Refusal loadFile(juce::File const& file);
 	Error load(std::string_view xml, std::string_view name);
@@ -57,6 +57,8 @@ public:
 	void begin(int knob);
 	void turn(int knob, float value);
 	void end(int knob);
+	/// Another of M24's models, by its place on the map: a hold of MODEL in one.
+	void chooseModel(int place);
 	/// Back to the preset's own value.
 	void letGo(int knob);
 
@@ -83,6 +85,9 @@ public:
 	/// Another number whenever a sound was loaded or put aside.
 	[[nodiscard]] int changes() const;
 
+	/// While one lives no action of the window's is half done: for a save, on whatever thread. Taken before the plugin's own locks.
+	[[nodiscard]] std::unique_lock<std::recursive_mutex> whole() const { return std::unique_lock(mutex_); }
+
 	/// The window's width in the units of a screen, kept with the set.
 	[[nodiscard]] int windowWidth() const { return windowWidth_.load(); }
 	void setWindowWidth(int width) { windowWidth_.store(width); }
@@ -105,6 +110,21 @@ private:
 		int width = 0; ///< the window's as the state has it, or as it was when the state came
 		int order = 0;
 	};
+
+	/// One action: it holds the lock, and tells the host what came of it once the lock is free, since a host may wait for a save on
+	/// another thread before it answers.
+	class Act {
+	public:
+		explicit Act(Model& model);
+		~Act();
+		Act(Act const&) = delete;
+		Act& operator=(Act const&) = delete;
+
+	private:
+		Model& model_;
+	};
+	enum class ForHost { Begin, Tell, TellAlways, End };
+	void forHost(int knob, ForHost what) { forHost_.emplace_back(knob, what); }
 
 	void timerCallback() override { tick(); }
 	[[nodiscard]] std::optional<Sound> now() const; ///< what plays, to come back to; none if this version can't play it
@@ -134,7 +154,11 @@ private:
 	int order_ = 0;
 	int changes_ = 0;
 
+	int acts_ = 0;                                 ///< how deep Act is
+	std::vector<std::pair<int, ForHost>> forHost_; ///< in this order, when the outermost ends
+
 	std::optional<Sound> beforeModel_; ///< while MODEL is held
+	std::vector<float> chosenModels_;  ///< by the window in this hold
 	Knob::Word modelBefore_;
 	int modelTold_ = -1; ///< the model whose places the host was told
 	int modelSeen_ = -1; ///< and the one that MODEL stood at when it was looked at last

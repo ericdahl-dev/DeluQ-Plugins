@@ -116,6 +116,31 @@ Model::~Model() {
 	stopTimer();
 }
 
+Model::Act::Act(Model& model) : model_(model) {
+	model_.mutex_.lock();
+	model_.acts_++;
+}
+Model::Act::~Act() {
+	std::vector<std::pair<int, ForHost>> all;
+	if (--model_.acts_ == 0) {
+		all.swap(model_.forHost_);
+	}
+	Knobs& knobs = model_.knobs_;
+	model_.mutex_.unlock();
+	for (auto const& [knob, what] : all) {
+		switch (what) {
+		case ForHost::Begin:
+			knobs[knob].beginChangeGesture();
+			break;
+		case ForHost::End:
+			knobs[knob].endChangeGesture();
+			break;
+		default:
+			knobs[knob].tell(what == ForHost::TellAlways);
+		}
+	}
+}
+
 std::string Model::modelName() const {
 	auto const map = asked_.map();
 	int const at = map.empty() ? 0 : asked_.mapPlaceNow(knobs_);
@@ -163,7 +188,9 @@ Error Model::play(Sound const& sound, Assets const& assets) {
 	changes_++;
 	beforeModel_.reset();
 	modelTold_ = modelSeen_ = asked_.mapPlaceNow(knobs_);
-	knobs_.tellAll();
+	for (int i = 0; i < kKnobs; i++) {
+		forHost(i, ForHost::Tell);
+	}
 	return error;
 }
 
@@ -213,11 +240,13 @@ void Model::playSilence(Unplayable&& sound) {
 	changes_++;
 	beforeModel_.reset();
 	plays_ = std::move(sound);
-	knobs_.tellAll();
+	for (int i = 0; i < kKnobs; i++) {
+		forHost(i, ForHost::Tell);
+	}
 }
 
 void Model::chooseSynth(int synth) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	if (synth == synth_ || synth < 0 || synth >= kSynths) {
 		return;
 	}
@@ -245,13 +274,16 @@ void Model::chooseSynth(int synth) {
 }
 
 void Model::choosePreset(int preset) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
+	if (preset < 0 || preset >= int(presets().size())) {
+		return;
+	}
 	auto const& chosen = presets()[size_t(preset)];
 	(void)replaceWith({.synth = synthOf(chosen.synth), .preset = preset, .name = chosen.name, .xml = std::string(chosen.xml)}, Event::Kind::Loaded);
 }
 
 void Model::step(int by) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	if (synth_ >= 0) {
 		choosePreset(neighbor(by));
 	}
@@ -263,12 +295,12 @@ int Model::neighbor(int by) const {
 }
 
 Error Model::load(std::string_view xml, std::string_view name) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	return replaceWith({.file = true, .name = std::string(name), .xml = std::string(xml)}, Event::Kind::Loaded);
 }
 
 Refusal Model::loadFile(juce::File const& file) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	Refusal why = Refusal::Unopened;
 	juce::MemoryBlock read;
 	if (file.existsAsFile() && file.loadFileAsData(read)) {
@@ -284,7 +316,7 @@ Refusal Model::loadFile(juce::File const& file) {
 }
 
 Refusal Model::dropFiles(juce::StringArray const& files) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	if (files.size() == 1) {
 		return loadFile(juce::File(files[0]));
 	}
@@ -293,7 +325,7 @@ Refusal Model::dropFiles(juce::StringArray const& files) {
 }
 
 void Model::closeRefusal() {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	if (event_.kind == Event::Kind::Refused) {
 		say({});
 	}
@@ -318,7 +350,7 @@ std::optional<Offer> Model::offer() const {
 }
 
 void Model::putBack() {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	auto const offered = offer();
 	if (!offered) {
 		return;
@@ -356,7 +388,7 @@ void Model::putBack() {
 }
 
 void Model::bringSetsOwn() {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	if (aside_) {
 		Unplayable own = std::move(*aside_);
 		aside_.reset();
@@ -368,38 +400,53 @@ void Model::bringSetsOwn() {
 // ---- knobs
 
 void Model::begin(int knob) {
-	std::lock_guard const lock(mutex_);
-	knobs_[knob].begin();
+	Act const act(*this);
+	knobs_[knob].hold(true);
+	forHost(knob, ForHost::Begin);
 	if (knob == 0 && asked_.hasMap()) {
 		beforeModel_ = now();
 		modelBefore_ = knobs_[0].word();
+		chosenModels_.clear();
 	}
 }
 void Model::turn(int knob, float value) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	if (synth_ < 0) {
 		return;
 	}
 	knobs_[knob].put(std::clamp(value, 0.0f, 1.0f), Who::Window);
-	knobs_[knob].tell(true);
+	forHost(knob, ForHost::TellAlways);
+	if (knob == 0 && beforeModel_) {
+		chosenModels_.push_back(knobs_[0].word().value);
+	}
 }
 void Model::end(int knob) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	if (knob == 0 && beforeModel_) {
 		Sound const before = std::move(*beforeModel_);
 		beforeModel_.reset();
-		if (asked_.mapPlaceNow(knobs_) == asked_.mapPlace(modelBefore_.value)) { // back where it was: nothing has changed
+		// The host may have moved it in the meantime: then the window has chosen nothing, and the other knobs stay
+		if (std::ranges::find(chosenModels_, knobs_[0].word().value) == chosenModels_.end()) {
+		}
+		else if (asked_.mapPlaceNow(knobs_) == asked_.mapPlace(modelBefore_.value)) { // back where it was: nothing has changed
 			knobs_[0].put(modelBefore_.value, modelBefore_.who);
-			knobs_[0].tell();
+			forHost(0, ForHost::Tell);
 		}
 		else {
 			letOthersGo(before);
 		}
 	}
-	knobs_[knob].end();
+	knobs_[knob].hold(false);
+	forHost(knob, ForHost::End);
+}
+void Model::chooseModel(int place) {
+	Act const act(*this);
+	begin(0);
+	turn(0, asked_.mapValue(place));
+	end(0);
 }
 void Model::letGo(int knob) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	auto& it = knobs_[knob];
 	if (synth_ < 0 || !it.word().set()) {
 		return;
@@ -407,14 +454,14 @@ void Model::letGo(int knob) {
 	bool const isMap = knob == 0 && asked_.hasMap();
 	auto const before = isMap ? now() : std::nullopt;
 	int const model = isMap ? asked_.mapPlaceNow(knobs_) : 0;
-	it.begin();
+	forHost(knob, ForHost::Begin);
 	it.put(it.word().value, Who::Nobody);
 	it.show(asked_.placeOfPreset(knob, knobs_));
-	it.tell(true);
+	forHost(knob, ForHost::TellAlways);
 	if (isMap && asked_.mapPlaceNow(knobs_) != model) {
 		letOthersGo(*before);
 	}
-	it.end();
+	forHost(knob, ForHost::End);
 }
 
 /// M24 has another model now: a place of one model's knob means nothing for the next one's.
@@ -424,7 +471,7 @@ void Model::letOthersGo(Sound const& before) {
 	}
 	for (int i = 1; i < kKnobs; i++) {
 		knobs_[i].show(asked_.placeOfPreset(i, knobs_));
-		knobs_[i].tell();
+		forHost(i, ForHost::Tell);
 	}
 	modelTold_ = modelSeen_ = asked_.mapPlaceNow(knobs_);
 	say({});
@@ -435,10 +482,10 @@ void Model::letOthersGo(Sound const& before) {
 }
 
 void Model::tick() {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	for (int i = 0; i < kKnobs; i++) {
 		if (knobs_[i].wantsTelling()) {
-			knobs_[i].tell(true);
+			forHost(i, ForHost::TellAlways);
 		}
 	}
 	if (synth_ < 0 || beforeModel_ || !asked_.hasMap()) {
@@ -454,7 +501,7 @@ void Model::tick() {
 		for (int i = 1; i < kKnobs; i++) {
 			if (!knobs_[i].word().set()) {
 				knobs_[i].show(asked_.placeOfPreset(i, knobs_));
-				knobs_[i].tell();
+				forHost(i, ForHost::Tell);
 			}
 		}
 	}
@@ -463,7 +510,7 @@ void Model::tick() {
 // ---- the host
 
 void Model::hostLoads(std::string_view xml, Assets assets, juce::MemoryBlock const& state) {
-	std::lock_guard const lock(mutex_);
+	Act const act(*this);
 	auto const read = juce::XmlDocument::parse(juce::String::fromUTF8(xml.data(), int(xml.size())));
 	auto const* const settings = read != nullptr ? read->getChildByName("vstSettings") : nullptr;
 	int const width = settings != nullptr ? settings->getIntAttribute(kWidth) : 0;
@@ -494,7 +541,8 @@ bool Model::saveAsItCame(juce::MemoryBlock& state) const {
 		return false;
 	}
 	state = plays_->state;
-	if (windowWidth() != plays_->width) { // the only thing a player can change of it
+	bool const isText = state.getSize() > 0 && state[0] == '<'; // the other form counts its bytes: that one keeps its size
+	if (isText && windowWidth() != plays_->width) { // the only thing a player can change of it
 		std::string text(static_cast<char const*>(state.getData()), state.getSize());
 		size_t const settings = text.find("<vstSettings");
 		if (settings != std::string::npos) {

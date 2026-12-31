@@ -47,14 +47,14 @@ public:
 	void put(float value, Who who, uint32_t sound);
 	/// Another place for an unset knob; nothing if the host has set it meanwhile.
 	void show(float value);
-	/// Tells the host what the knob shows, if that isn't what it was told last, or whatever it was told.
+	/// Tells the host what the knob shows, if that isn't what it has, or whatever it has. Not under a lock: a host may do anything then.
 	void tell(bool always = false);
 	/// The host sent back an old value: it has to be told again.
 	[[nodiscard]] bool wantsTelling() { return tellAgain_.exchange(false, std::memory_order_acq_rel); }
 	/// The host has moved it within the last second.
 	[[nodiscard]] bool movedByHost() const;
-	void begin();
-	void end();
+	/// The player's hand is on it. The gesture itself is the host's to hear, and so not under a lock either.
+	void hold(bool on) { held_.store(on, std::memory_order_relaxed); }
 	[[nodiscard]] bool held() const { return held_.load(std::memory_order_relaxed); }
 
 	float getValue() const override { return word().value; }
@@ -74,6 +74,7 @@ private:
 	juce::NormalisableRange<float> const range_{0.0f, 1.0f};
 	std::atomic<uint64_t> word_;
 	std::atomic<uint64_t> told_; ///< the last value the host was told, and the one before it
+	std::atomic<float> hostHas_{0.5f}; ///< what the host knows: the last it was told, or gave itself
 	std::atomic<uint32_t> toldAt_{0};
 	std::atomic<bool> echoes_{false}; ///< one old value may still come back
 	std::atomic<bool> tellAgain_{false};
@@ -103,7 +104,6 @@ public:
 	/// Whether one differs from the sound as it was read.
 	[[nodiscard]] bool changed() const;
 	[[nodiscard]] Whose whose() const;
-	void tellAll();
 
 private:
 	std::array<Knob*, kKnobs> knobs_{};

@@ -77,6 +77,9 @@ public:
 	void move(float by);
 	void moveTo(float place);
 
+	/// The sound it was held for has gone: the gesture ends, and what the mouse still does until it is let go of is nothing.
+	void letSoundGo();
+
 	void mouseDown(juce::MouseEvent const& e) override;
 	void mouseDrag(juce::MouseEvent const& e) override;
 	void mouseUp(juce::MouseEvent const& e) override;
@@ -92,6 +95,7 @@ private:
 	Shown shown_;
 	std::optional<MapShown> map_;
 	bool dragging_ = false;
+	bool stale_ = false; ///< the button went down on another sound
 	float lastY_ = 0, value_ = 0;
 	int cell_ = 0; ///< where a stepped one or the map was when the drag began
 	float wheel_ = 0;
@@ -135,6 +139,7 @@ private:
 	Kind kind_ = Kind::None;
 	bool byKeys_ = false, own_ = false;
 	int hot_ = -1, now_ = -1;
+	int sound_ = 0; ///< Model::changes() when it opened: the rows are that sound's
 	juce::StringArray rows_;
 	std::vector<MapShown::Cell> cells_;
 	std::vector<Place> map_;
