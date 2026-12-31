@@ -42,7 +42,7 @@ jobs:
       - name: Build and test
         run: |
           which ninja || brew install ninja
-          cmake --preset macos-release
+          cmake --preset macos-release -DDELUQ_BUILD_NUMBER="$(git rev-list --count HEAD)"
           cmake --build --preset macos-release
           ctest --preset macos-release
           build/macos-release/tests/trial_gate
@@ -110,6 +110,9 @@ jobs:
           name=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo "${GITHUB_SHA::8}")
           ditto -c -k out "deluq-plugins-mac-$name.zip"
           shasum -a 256 deluq-plugins-mac-*.zip | tee SHA256SUMS
+      - name: Check the signed zip and run pluginval
+        timeout-minutes: 10
+        run: scripts/check-mac-bundle.sh deluq-plugins-mac-*.zip --pluginval
       - uses: actions/upload-artifact@v4
         with:
           name: deluq-plugins-mac-signed

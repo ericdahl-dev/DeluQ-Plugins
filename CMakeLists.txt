@@ -1,8 +1,14 @@
 cmake_minimum_required(VERSION 3.25)
 cmake_policy(SET CMP0135 NEW)
 
+# CI counts the commits through HEAD. VST3 reports the version string, not JUCE's packed integer.
+set(DELUQ_BUILD_NUMBER 0 CACHE STRING "Last part of DeluQ's version")
+if(NOT DELUQ_BUILD_NUMBER MATCHES "^(0|[1-9][0-9]*)$")
+    message(FATAL_ERROR "DELUQ_BUILD_NUMBER must be a nonnegative integer without leading zeros")
+endif()
+
 project(deluge-vst
-    VERSION 0.1.0
+    VERSION 0.1.${DELUQ_BUILD_NUMBER}
     DESCRIPTION "Deluge 1.3 Synth and FX VST3 Plugins"
     LANGUAGES C CXX
 )

@@ -2,6 +2,7 @@
 // raw 32-bit words at the host's rate.
 //   trial_host synth <DelugeSynth.vst3> <rate> <block> <seconds> <one|threads> <preset.xml> <notes> <out.raw> [<preset> <notes> <out> ...]
 //   trial_host fx <DelugeFX.vst3> <rate> <block> <in.raw> <state.xml> <out.raw>
+//   trial_host version <DeluQ.vst3> <expected>
 // "threads" renders every instance on a thread of its own, all of them at once, as a host with several cores does.
 // block: a size, or several with commas between ("64,700,1"), which the blocks then have in turn.
 // notes: "tick length note velocity" a line, 96 ticks a beat; a tick may have a fraction. The transport runs from the first sample at
@@ -72,8 +73,7 @@ struct Instance {
 		}
 	}
 };
-std::unique_ptr<juce::AudioPluginInstance> load(juce::AudioPluginFormatManager& formats, char const* path, double rate, int block,
-                                                std::string const& state) {
+juce::PluginDescription scan(juce::AudioPluginFormatManager& formats, char const* path) {
 	juce::KnownPluginList list;
 	juce::OwnedArray<juce::PluginDescription> found;
 	for (auto* format : formats.getFormats()) {
@@ -83,8 +83,12 @@ std::unique_ptr<juce::AudioPluginInstance> load(juce::AudioPluginFormatManager& 
 		std::fprintf(stderr, "%s isn't a plugin\n", path);
 		std::exit(1);
 	}
+	return *found[0];
+}
+std::unique_ptr<juce::AudioPluginInstance> load(juce::AudioPluginFormatManager& formats, char const* path, double rate, int block,
+                                                std::string const& state) {
 	juce::String why;
-	auto plugin = formats.createPluginInstance(*found[0], rate, block, why);
+	auto plugin = formats.createPluginInstance(scan(formats, path), rate, block, why);
 	if (plugin == nullptr) {
 		std::fprintf(stderr, "%s\n", why.toRawUTF8());
 		std::exit(1);
@@ -105,6 +109,14 @@ int main(int argc, char** argv) {
 	juce::AudioPluginFormatManager formats;
 	formats.addDefaultFormats();
 	std::string const mode = argc > 1 ? argv[1] : "";
+	if (mode == "version" && argc == 4) {
+		auto const version = scan(formats, argv[2]).version;
+		if (version != argv[3]) {
+			std::fprintf(stderr, "%s reports version %s, expected %s\n", argv[2], version.toRawUTF8(), argv[3]);
+			return 1;
+		}
+		return 0;
+	}
 	if (mode == "fx" && argc == 8) {
 		double const rate = std::atof(argv[3]);
 		int const block = std::atoi(argv[4]);

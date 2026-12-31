@@ -20,7 +20,7 @@ add_executable(deluq_plugin_tests
     ../plugins/deluq/DeluqWords.cpp
     ../plugins/deluge_synth/SynthProcessor.cpp
 )
-target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 DELUQ_VERSION="${DELUQ_VERSION}" JucePlugin_Name="DeluQ"
+target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 DELUQ_VERSION="${PROJECT_VERSION}" JucePlugin_Name="DeluQ"
     DELUGE_VST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 target_include_directories(deluq_plugin_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq)
 target_link_libraries(deluq_plugin_tests PRIVATE DeluqFonts DeluqPresets deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
@@ -44,8 +44,11 @@ add_executable(trial_gate trial_gate/trial_gate.cpp)
 target_include_directories(trial_gate PRIVATE ${CMAKE_SOURCE_DIR}/engine/hosted/fm1-8p/engine)
 target_link_libraries(trial_gate PRIVATE deluge_core deluge_build_options)
 
-# The ID by which saved sets find DeluQ, read from the built VST3
+# The version a host sees and the ID by which saved sets find DeluQ
 get_target_property(_deluq_bundle DeluQ_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+if(NOT (DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    add_test(NAME "DeluQ reports its version to the host" COMMAND trial_host version "${_deluq_bundle}" "${PROJECT_VERSION}")
+endif()
 add_test(NAME "PluginId: DeluQ keeps its VST3 class ID"
     COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_deluq_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7131"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
