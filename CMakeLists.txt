@@ -215,6 +215,7 @@ if(_deluge_msvc_frontend)
             -Werror=int-to-pointer-cast
             $<$<COMPILE_LANGUAGE:CXX>:-Werror=switch>
             $<$<COMPILE_LANGUAGE:CXX>:/clang:-fno-math-errno>
+            /clang:-fwrapv # see below
         )
     else()
         target_compile_options(deluge_build_options INTERFACE
@@ -235,6 +236,9 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
         -Werror=return-type
         $<$<COMPILE_LANGUAGE:CXX>:-Werror=switch>
         $<$<COMPILE_LANGUAGE:CXX>:-fno-math-errno>
+        # The engine lets signed integers wrap around, as they do on the hardware. Without this the compiler may assume
+        # that they never do, and at very high pitches the wavetable lookups then read far outside their tables.
+        -fwrapv
     )
 endif()
 

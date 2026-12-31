@@ -123,7 +123,7 @@ public:
 		ratioKnobPos = rat;
 		fraction = 0.5f + (float(ratioKnobPos) / ONE_Q31f) / 2;
 		ratio = 1 / (1 - fraction);
-		return ratio;
+		return ratio < 2147483648.0f ? static_cast<int32_t>(ratio) : 2147483647; // VST: infinite at the top
 	}
 
 	/// Get the current sidechain cutoff frequency as a full-scale (0 to 2^31) integer

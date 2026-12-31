@@ -1640,6 +1640,9 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t 
 	if (hosted_) { // DeluQ patches 0019 and 0020: the hosted engine takes the note and picks its own voice
 		applyHostedControls(hosted_, modelStack->paramManager);
 		hosted_->noteOn(noteCodePostArp, velocity);
+		if (sideChainSendLevel != 0) { // DeluQ patch 0067: and it is a hit for the sidechain, as another sound's is
+			AudioEngine::registerSideChainHit(sideChainSendLevel);
+		}
 		reassessRenderSkippingStatus(modelStack);
 		return;
 	}

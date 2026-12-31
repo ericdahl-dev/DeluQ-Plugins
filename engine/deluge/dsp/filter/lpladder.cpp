@@ -143,7 +143,9 @@ q31_t LpLadderFilter::setConfig(q31_t lpfFrequency, q31_t lpfResonance, FilterMo
 		        multiply_32x32_rshift32_rounded(
 		            moveability, multiply_32x32_rshift32_rounded(
 		                             moveability, multiply_32x32_rshift32_rounded(moveability, processedResonance)))));
-		divideByTotalMoveabilityAndProcessedResonance = (q31_t)(72057594037927936.0 / (double)onePlusThing);
+		// VST: x86 doesn't saturate the conversion as the hardware does
+		divideByTotalMoveabilityAndProcessedResonance =
+		    (q31_t)std::clamp(72057594037927936.0 / (double)onePlusThing, -2147483648.0, 2147483647.0);
 	}
 
 	if (lpfMode != FilterMode::TRANSISTOR_24DB_DRIVE) { // Cold transistor ladder only

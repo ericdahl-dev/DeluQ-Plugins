@@ -322,12 +322,12 @@ void SynthProcessor::releaseResources() {
 	}
 	sustainPedalDown_.fill(false);
 	wasTransportPlaying_ = false;
-	lastSidechainSyncStep_ = -1;
 	lastArpSyncTick_ = -1;
 	chunkPpqAccumulator_ = 0.0;
 	hasConsumedSideChainHit_ = false;
 	lastConsumedSideChainHitTime_ = 0;
 	resampler_.reset();
+	midiScratch_.clear();
 #if DELUQ_PLUGIN
 	deluq_.swap.reset();
 #endif
@@ -339,27 +339,8 @@ bool SynthProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
 	return out == juce::AudioChannelSet::stereo();
 }
 
-void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
-	ScopedNoDenormalsGuard noDenormals;
-
-	const int numSamples = buffer.getNumSamples();
-	const int totalCh = buffer.getNumChannels();
-	for (int ch = 2; ch < totalCh; ++ch) {
-		buffer.clear(ch, 0, numSamples);
-	}
-	if (numSamples <= 0 || totalCh < 2) {
-		return;
-	}
-
-	// Update transport sync
-	TransportSync::syncFromPlayHead(getPlayHead(), ctx_->transport);
-	if (TransportSync::resyncChunkPosition(ctx_->transport, chunkPpqAccumulator_, wasTransportPlaying_)) {
-		lastSidechainSyncStep_ = -1;
-		lastArpSyncTick_ = -1;
-	}
-
-	// Convert JUCE MidiBuffer into stack/pre-reserved TimedMidiEvent list (zero RT allocations)
-	midiScratch_.clear();
+// Converts JUCE's MidiBuffer into the pre-reserved list of TimedMidiEvent, without allocating
+void SynthProcessor::takeMidi(const juce::MidiBuffer& midiMessages) {
 	for (const auto meta : midiMessages) {
 		const auto* raw = meta.data; // meta.getMessage() would copy, and allocate for a long SysEx
 		const int rawSize = meta.numBytes;
@@ -379,6 +360,35 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 		if (BlockResampler::hasRoomFor(ev, midiScratch_.size())) {
 			midiScratch_.push_back(ev);
 		}
+	}
+}
+
+// JUCE's own version drops the MIDI, and a key that is let go meanwhile would sound on afterwards
+void SynthProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+	processBlock(buffer, midiMessages);
+	buffer.clear();
+}
+
+void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+	ScopedNoDenormalsGuard noDenormals;
+
+	const int numSamples = buffer.getNumSamples();
+	const int totalCh = buffer.getNumChannels();
+	for (int ch = 2; ch < totalCh; ++ch) {
+		buffer.clear(ch, 0, numSamples);
+	}
+	if (totalCh < 2) {
+		return;
+	}
+	takeMidi(midiMessages);
+	if (numSamples <= 0) {
+		return; // its MIDI waits for the next block, behind what the resampler still holds
+	}
+
+	// Update transport sync
+	TransportSync::syncFromPlayHead(getPlayHead(), ctx_->transport);
+	if (TransportSync::resyncChunkPosition(ctx_->transport, chunkPpqAccumulator_, wasTransportPlaying_)) {
+		lastArpSyncTick_ = -1;
 	}
 
 	float* outL = buffer.getWritePointer(0);
@@ -438,6 +448,7 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 		updateTailLengthEstimate();
 
 	}
+	midiScratch_.clear();
 
 	// Compute stereo peak for UI meters
 	float peakL = 0.0f;
@@ -554,23 +565,9 @@ void SynthProcessor::processInternalChunk(std::span<StereoSample> outAudio,
 	// 2. Render Sound
 	int32_t sideChainHitPending = 0;
 	if (sound_->sideChainSendLevel > 0) {
-		if (sound_->sidechain.syncLevel != SYNC_LEVEL_NONE && ctx_->transport.isPlaying) {
-			uint32_t ticksPerPeriod = std::max<uint32_t>(1u, 3u << (9 - sound_->sidechain.syncLevel));
-			if (sound_->sidechain.syncType == SYNC_TYPE_TRIPLET) {
-				ticksPerPeriod = std::max<uint32_t>(1u, (ticksPerPeriod * 2u) / 3u);
-			}
-			else if (sound_->sidechain.syncType == SYNC_TYPE_DOTTED) {
-				ticksPerPeriod = std::max<uint32_t>(1u, (ticksPerPeriod * 3u) / 2u);
-			}
-			const int64_t tickNow = static_cast<int64_t>(chunkPpqAccumulator_ * 96.0);
-			const int64_t stepIdx = tickNow / static_cast<int64_t>(ticksPerPeriod);
-			if (stepIdx != lastSidechainSyncStep_) {
-				lastSidechainSyncStep_ = stepIdx;
-				sideChainHitPending = sound_->sideChainSendLevel;
-			}
-		}
-		else if (ctx_->sizeLastSideChainHit != 0
-		         && (!hasConsumedSideChainHit_ || ctx_->timeLastSideChainHit != lastConsumedSideChainHitTime_)) {
+		// The notes make the hits. The sidechain's sync only sets how fast it moves (see SideChain::getActualReleaseRate())
+		if (ctx_->sizeLastSideChainHit != 0
+		    && (!hasConsumedSideChainHit_ || ctx_->timeLastSideChainHit != lastConsumedSideChainHitTime_)) {
 			sideChainHitPending = ctx_->sizeLastSideChainHit;
 			lastConsumedSideChainHitTime_ = ctx_->timeLastSideChainHit;
 			hasConsumedSideChainHit_ = true;
@@ -655,6 +652,14 @@ int32_t SynthProcessor::renderReverbSidechain(int32_t sideChainHitPending, std::
 	    static_cast<int64_t>(positivePatchedValue >> 15) * (positivePatchedValue >> 14), 2147483647));
 }
 
+void SynthProcessor::releaseKey(ModelStackWithThreeMainThings* ms, int note) {
+	sound_->noteOff(ms, note);
+	// When it plays the lowest key in place of the one whose turn it is, the arpeggiator doesn't end that note with its key
+	if (sound_->arpSettings.mode != ArpMode::OFF && !sound_->arpeggiator.hasAnyInputNotesActive()) {
+		sound_->allNotesOff(ms);
+	}
+}
+
 void SynthProcessor::handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, ModelStackWithThreeMainThings* ms) {
 #if DELUQ_PLUGIN
 	if (deluq_.swap.keeps(ev) || (deluq_.silent && (ev.status & 0xF0u) == 0x90u && ev.data2 > 0)) {
@@ -671,7 +676,7 @@ void SynthProcessor::handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, M
 		// If this note was sustained via pedal, retrigger cleanly by releasing the sustained state first
 		if (sustainedNotes_[ch].test(static_cast<std::size_t>(note))) {
 			sustainedNotes_[ch].reset(static_cast<std::size_t>(note));
-			sound_->noteOff(ms, note);
+			releaseKey(ms, note);
 		}
 		const int16_t* mpePtr = mpeEnabled_ ? channelMpeValues_[ch].data() : zeroMPEValues;
 		sound_->noteOn(ms, note, mpePtr, 0, 0, 0, static_cast<int32_t>(ev.data2), fromChan);
@@ -683,7 +688,7 @@ void SynthProcessor::handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, M
 			sustainedNotes_[ch].set(static_cast<std::size_t>(note));
 		}
 		else {
-			sound_->noteOff(ms, note);
+			releaseKey(ms, note);
 		}
 	}
 	else if (msgType == 0xE0u) { // Pitch Bend
@@ -725,7 +730,7 @@ void SynthProcessor::handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, M
 					if (sustainedNotes_[ch].test(static_cast<std::size_t>(note))) {
 						sustainedNotes_[ch].reset(static_cast<std::size_t>(note));
 						if (!heldPhysicalNotes_[ch].test(static_cast<std::size_t>(note))) {
-							sound_->noteOff(ms, note);
+							releaseKey(ms, note);
 						}
 					}
 				}
@@ -934,7 +939,6 @@ void SynthProcessor::applySnapshotToLiveEngine(ParsedPatchState& snap) {
 	}
 	stutterTrigger_ = false;
 	wasTransportPlaying_ = false;
-	lastSidechainSyncStep_ = -1;
 	lastArpSyncTick_ = -1;
 	hasConsumedSideChainHit_ = false;
 	lastConsumedSideChainHitTime_ = 0;
@@ -1282,6 +1286,11 @@ std::string SynthProcessor::exportDelugeXmlPreset() {
 		bool dummyArp = arpBypassNow;
 		bool dummyStut = false;
 		tmpBridge.applyDirtyParamsToEngine(*tmpSound, tmpPm, *tmpCtx, dummyMpe, dummyTrim, dummyArp, dummyStut);
+		// Going into or out of FM has just switched the filters, as it did when the user went there. What they have chosen
+		// since then stands, unless the host is yet to hear of that switch.
+		if (!paramBridge_.hasPendingModeSync()) {
+			tmpBridge.applyFilterModes(*tmpSound, apvtsIsBehind ? &paramBridge_ : nullptr);
+		}
 	}
 
 	if (notePatternDirty) {

@@ -2,7 +2,9 @@
 #include "plugins/deluge_synth/SynthProcessor.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include "dsp/reverb/freeverb/freeverb.hpp"
 #include <algorithm>
+#include <memory>
 #include <catch2/generators/catch_generators.hpp>
 #include <fstream>
 #include <iterator>
@@ -349,4 +351,222 @@ TEST_CASE("SynthGoldenAndStateTest: the reverb dips with the sound's sidechain",
 	CHECK(quietest < 0.02f * loudest); // dry sound and reverb are both down
 	auto const [steady, top] = dip(0.0f);
 	CHECK(steady > 0.2f * top);
+}
+
+// The arpeggiator plays other notes than the keys, so a key that is let go after it was switched off finds none of them
+TEST_CASE("SynthGoldenAndStateTest: no note hangs when the arpeggiator is switched while keys are held", "[ws4][arp]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	char const* const id = GENERATE("arp_mode", "arp_bypass");
+	bool const mono = GENERATE(false, true);
+	SynthProcessor plugin;
+	plugin.prepareToPlay(44100.0, 512);
+	plugin.getApvts().getParameter("arp_octaves")->setValueNotifyingHost(1.0f);
+	plugin.getApvts().getParameter("arp_mode")->setValueNotifyingHost(1.0f);
+	if (mono) {
+		auto* const polyphony = plugin.getApvts().getParameter("polyphony");
+		polyphony->setValueNotifyingHost(polyphony->convertTo0to1(static_cast<float>(util::to_underlying(PolyphonyMode::MONO))));
+	}
+	juce::MidiBuffer midi;
+	(void)block(plugin, midi);
+	midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(100)), 0);
+	midi.addEvent(juce::MidiMessage::noteOn(1, 64, juce::uint8(100)), 0);
+	for (int i = 0; i < 400 && plugin.getActiveVoiceCount() == 0; ++i) {
+		(void)block(plugin, midi, 64);
+	}
+	(void)after(plugin, midi, 40);
+	for (int i = 0; i < 400 && plugin.getActiveVoiceCount() == 0; ++i) {
+		(void)block(plugin, midi, 64);
+	}
+	REQUIRE(plugin.getActiveVoiceCount() > 0);
+	plugin.getApvts().getParameter(id)->setValueNotifyingHost(id == std::string("arp_mode") ? 0.0f : 1.0f);
+	(void)block(plugin, midi);
+	midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+	midi.addEvent(juce::MidiMessage::noteOff(1, 64), 0);
+	(void)after(plugin, midi, 1000);
+	CHECK(plugin.getActiveVoiceCount() == 0);
+	plugin.releaseResources();
+}
+
+TEST_CASE("SynthGoldenAndStateTest: filters switched on in FM are still on when the project is opened", "[ws4][state]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	SynthProcessor plugin;
+	plugin.prepareToPlay(44100.0, 512);
+	juce::MidiBuffer midi;
+	(void)block(plugin, midi);
+	auto const choose = [&](char const* id, int choice) {
+		auto* const parameter = plugin.getApvts().getParameter(id);
+		parameter->setValueNotifyingHost(parameter->convertTo0to1(static_cast<float>(choice)));
+		(void)block(plugin, midi);
+		for (int i = 0; i < 50 && plugin.getParamBridge().hasPendingModeSync(); ++i) {
+			juce::Thread::sleep(10);
+			juce::Timer::callPendingTimersSynchronously();
+		}
+		(void)block(plugin, midi);
+	};
+	choose("synth_mode", util::to_underlying(SynthMode::FM));
+	REQUIRE(plugin.getApvts().getRawParameterValue("lpf_mode")->load() == 5.0f); // FM starts with both off
+	choose("lpf_mode", 1);
+	choose("hpf_mode", 2);
+	juce::MemoryBlock project;
+	plugin.getStateInformation(project);
+	SynthProcessor reopened;
+	reopened.setStateInformation(project.getData(), static_cast<int>(project.getSize()));
+	CHECK(reopened.getApvts().getRawParameterValue("lpf_mode")->load() == 1.0f);
+	CHECK(reopened.getApvts().getRawParameterValue("hpf_mode")->load() == 2.0f);
+	plugin.releaseResources();
+}
+
+TEST_CASE("SynthGoldenAndStateTest: a note that sounds takes on all of the unison at once", "[ws4][unison]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	char const* const preset = GENERATE("va_subtractive_lead.xml", "fm_bass.xml", "dx7_epiano.xml");
+	SynthProcessor plugin;
+	REQUIRE(plugin.loadDelugeXmlPreset(fixtureText(preset), "Unison") == Error::NONE);
+	plugin.prepareToPlay(44100.0, 512);
+	juce::MidiBuffer midi;
+	auto* const unison = plugin.getApvts().getParameter("unison_num");
+	unison->setValueNotifyingHost(0.0f);
+	(void)block(plugin, midi);
+	midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(100)), 0);
+	(void)after(plugin, midi, 4);
+	unison->setValueNotifyingHost(1.0f);
+	CHECK(after(plugin, midi, 8) > 0.0001f);
+	midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+	(void)after(plugin, midi, 8);
+	plugin.releaseResources();
+}
+
+// The engine reused the memory of an earlier key for the new one, and took that key's note for one that was due
+TEST_CASE("SynthGoldenAndStateTest: a key that probability skips is no other note", "[ws4][arp]") {
+	deluge::vst::EngineContext context;
+	deluge::vst::ScopedEngineContext const scope(context);
+	Arpeggiator arpeggiator;
+	ArpeggiatorSettings settings;
+	settings.mode = ArpMode::OFF;
+	settings.noteProbability = 0;
+	std::array<int16_t, kNumExpressionDimensions> const mpe{};
+	auto const press = [&](int32_t note) {
+		ArpReturnInstruction instruction;
+		arpeggiator.noteOn(&settings, note, 100, &instruction, 0, mpe.data());
+		return static_cast<ArpNote*>(arpeggiator.notes.getElementAddress(arpeggiator.notes.getNumElements() - 1));
+	};
+	(void)press(60);
+	ArpNote* const earlier = press(64);
+	earlier->noteCodeOnPostArp[0] = 70;
+	earlier->noteStatus[0] = ArpNoteStatus::PENDING;
+	arpeggiator.notes.deleteAtIndex(1);
+	ArpNote const* const key = press(65);
+	CHECK(key->noteCodeOnPostArp[0] == ARP_NOTE_NONE);
+	CHECK(key->noteStatus[0] == ArpNoteStatus::OFF);
+}
+
+// Sync only sets how fast the sidechain moves on the hardware. The notes make it dip.
+TEST_CASE("SynthGoldenAndStateTest: a synced sidechain dips at the notes, not at every beat", "[ws4][sidechain]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	struct Transport final : juce::AudioPlayHead {
+		double ppq = 0.0;
+		juce::Optional<PositionInfo> getPosition() const override {
+			PositionInfo info;
+			info.setBpm(120.0);
+			info.setPpqPosition(ppq);
+			info.setIsPlaying(true);
+			return info;
+		}
+	} transport;
+	SynthProcessor plugin;
+	plugin.setPlayHead(&transport);
+	plugin.prepareToPlay(44100.0, 512);
+	plugin.getApvts().getParameter("sidechain_duck")->setValueNotifyingHost(1.0f);
+	auto* const sync = plugin.getApvts().getParameter("sidechain_sync");
+	sync->setValueNotifyingHost(sync->convertTo0to1(5.0f)); // eighths
+	ParamDescriptor volume{};
+	volume.setToHaveParamOnly(deluge::modulation::params::GLOBAL_VOLUME_POST_REVERB_SEND);
+	REQUIRE(plugin.pushModCommand(PatchSource::SIDECHAIN, volume.data, 1 << 30));
+	juce::MidiBuffer midi;
+	auto const quietestAndLoudest = [&](int blocks) {
+		std::pair<float, float> levels{1.0f, 0.0f};
+		for (int i = 0; i < blocks; ++i) {
+			float const level = block(plugin, midi);
+			transport.ppq += 512.0 / 44100.0 * 2.0;
+			levels = {std::min(levels.first, level), std::max(levels.second, level)};
+		}
+		return levels;
+	};
+	midi.addEvent(juce::MidiMessage::noteOn(1, 48, juce::uint8(100)), 0);
+	(void)quietestAndLoudest(172);
+	auto const [held, heldTop] = quietestAndLoudest(86);
+	REQUIRE(heldTop > 0.01f);
+	CHECK(held > 0.2f * heldTop);
+	midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(100)), 0);
+	auto const [dipped, top] = quietestAndLoudest(43);
+	CHECK(dipped < 0.05f * top);
+	plugin.setPlayHead(nullptr);
+	plugin.releaseResources();
+}
+
+TEST_CASE("SynthGoldenAndStateTest: the arpeggiator is silent once every key is up", "[ws4][arp]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	SynthProcessor plugin;
+	plugin.prepareToPlay(44100.0, 512);
+	plugin.getApvts().getParameter("env1_release")->setValueNotifyingHost(0.0f);
+	plugin.getApvts().getParameter("arp_gate")->setValueNotifyingHost(1.0f);
+	// The lowest key sounds in place of the one whose turn it is
+	plugin.getApvts().getParameter("arp_bass_prob")->setValueNotifyingHost(1.0f);
+	plugin.getApvts().getParameter("arp_mode")->setValueNotifyingHost(1.0f);
+	juce::MidiBuffer midi;
+	(void)block(plugin, midi);
+	std::array<int, 4> keys{60, 64, 67, 71};
+	int hanging = 0;
+	for (int round = 0; round < 96; ++round) {
+		std::next_permutation(keys.begin(), keys.end());
+		for (int const key : keys) {
+			midi.addEvent(juce::MidiMessage::noteOn(1, key, juce::uint8(100)), 0);
+		}
+		(void)after(plugin, midi, 5 + 7 * (round % 11));
+		for (int const key : keys) {
+			midi.addEvent(juce::MidiMessage::noteOff(1, key), 0);
+			(void)block(plugin, midi, 1 + round % 3);
+		}
+		(void)after(plugin, midi, 60);
+		hanging += plugin.getActiveVoiceCount();
+	}
+	CHECK(hanging == 0);
+	plugin.releaseResources();
+}
+
+TEST_CASE("SynthGoldenAndStateTest: a key let go in a bypassed or empty block doesn't sound on", "[ws4][midi]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	bool const bypassed = GENERATE(false, true);
+	double const sampleRate = GENERATE(44100.0, 48000.0);
+	SynthProcessor plugin;
+	plugin.prepareToPlay(sampleRate, 512);
+	juce::MidiBuffer midi;
+	midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(100)), 0);
+	REQUIRE(after(plugin, midi, 20) > 0.001f);
+	midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+	juce::AudioBuffer<float> audio(2, bypassed ? 512 : 0);
+	if (bypassed) {
+		plugin.processBlockBypassed(audio, midi);
+		CHECK(audio.getMagnitude(0, 512) == 0.0f);
+	}
+	else {
+		plugin.processBlock(audio, midi);
+	}
+	midi.clear();
+	(void)after(plugin, midi, 1000);
+	CHECK(plugin.getActiveVoiceCount() == 0);
+	plugin.releaseResources();
+}
+
+// The sanitizers stop here if the constructor counts with members that have no value yet
+TEST_CASE("SynthGoldenAndStateTest: Freeverb starts the same whatever its memory held", "[ws4][reverb]") {
+	using deluge::dsp::reverb::Freeverb;
+	auto const memory = std::make_unique<std::byte[]>(sizeof(Freeverb) + alignof(Freeverb));
+	std::fill_n(memory.get(), sizeof(Freeverb) + alignof(Freeverb), std::byte{0xCF}); // about -7e9 as a float
+	void* place = memory.get();
+	std::size_t space = sizeof(Freeverb) + alignof(Freeverb);
+	auto* const reverb = new (std::align(alignof(Freeverb), sizeof(Freeverb), place, space)) Freeverb;
+	Freeverb const other;
+	CHECK(reverb->getRoomSize() == other.getRoomSize());
+	CHECK(reverb->getDamping() == other.getDamping());
+	reverb->~Freeverb();
 }
