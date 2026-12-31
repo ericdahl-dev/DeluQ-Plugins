@@ -975,8 +975,11 @@ Window::Window(Model& its) : model(its) {
 }
 Window::~Window() {
 	stopTimer();
-	if (modelMoves_) {
-		model.end(0);
+	settle();
+	for (auto const& control : controls_) { // closed in the middle of a drag: the host still has to hear its end
+		if (control->isDragged()) {
+			model.end(control->knob);
+		}
 	}
 }
 
@@ -1243,10 +1246,10 @@ void Window::focusWent(Part* part) {
 	}
 }
 void Window::focus(Part* part) {
-	if (part != nullptr) {
+	if (part != nullptr && isShowing()) {
 		part->grabKeyboardFocus();
 	}
-	else if (focused_ != nullptr) {
+	else if (focused_ != nullptr && isShowing()) {
 		grabKeyboardFocus(); // the window itself, which passes every key but Tab on
 	}
 	focusCame(part); // also where there is no screen

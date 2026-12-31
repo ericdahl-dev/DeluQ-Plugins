@@ -585,6 +585,18 @@ TEST_CASE("DeluQ window: a drag of 200 is the whole way, Shift is finer, and it 
 	CHECK(std::abs(shop.model.knob(1).place - own - .01f) < .001f);
 }
 
+TEST_CASE("DeluQ window: closed in the middle of a drag, it ends the gesture", "[deluq][window][mouse]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	Shop shop;
+	Host host(shop.plugin);
+	Mouse mouse{shop, shop.control(1)};
+	mouse.press(0, 170);
+	mouse.dragUp(50);
+	shop.editor.reset();
+	CHECK(host.heard.back() == "2 ]");
+	CHECK_FALSE(shop.plugin.deluq().knobs[1].held());
+}
+
 TEST_CASE("DeluQ window: the cells of CHORUS and WAVE", "[deluq][window][mouse]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Shop shop;
