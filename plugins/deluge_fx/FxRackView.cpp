@@ -215,6 +215,11 @@ void FxRackView::clearAllAttachments() {
 			k->clearBinding();
 		}
 	}
+	for (auto* master : {&inputTrim_, &outputTrim_, &dryWet_}) {
+		if (master->dragActive) {
+			ui::endActiveSliderGesture(master->slider); // attachment reset would leave the host gesture open
+		}
+	}
 	inputTrim_.attachment.reset();
 	outputTrim_.attachment.reset();
 	dryWet_.attachment.reset();
@@ -271,6 +276,9 @@ void FxRackView::bindMasterSlider(MasterSlider& ctrl, const char* paramId, const
 	boundParamIds_.emplace_back(paramId);
 	auto& apvts = processor_.getApvts();
 	auto& slider = ctrl.slider;
+	slider.setSliderSnapsToMousePosition(false); // LinearBar press must not jump the value to the pointer
+	slider.onDragStart = [&ctrl]() { ctrl.dragActive = true; };
+	slider.onDragEnd = [&ctrl]() { ctrl.dragActive = false; };
 	ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, paramId, slider);
 	if (const auto* param = apvts.getParameter(paramId)) {
 		slider.setDoubleClickReturnValue(true, param->convertFrom0to1(param->getDefaultValue()));
@@ -467,6 +475,7 @@ void FxRackView::layoutRack(juce::Rectangle<int> bounds) {
 	for (auto* master : {&dryWet_, &outputTrim_, &inputTrim_}) {
 		subRow.removeFromRight(6);
 		master->slider.setBounds(subRow.removeFromRight(116).reduced(0, 1));
+		master->slider.setMouseDragSensitivity(master->slider.getWidth()); // the bar's end moves with the pointer
 	}
 	subRow.removeFromRight(6);
 	const bool roomForHint = subRow.getWidth() >= 520;

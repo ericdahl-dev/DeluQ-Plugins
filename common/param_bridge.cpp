@@ -631,6 +631,7 @@ void SynthParamBridge::bind(juce::AudioProcessorValueTreeState& apvts) {
 		params_.push_back(std::move(bp));
 	}
 	pendingPresetValues_ = std::vector<std::atomic<float>>(params_.size());
+	editsSinceLoad_.resize(params_.size());
 	for (std::size_t i = 0; i < params_.size(); ++i) {
 		pendingPresetValues_[i].store(params_[i].lastApplied, std::memory_order_relaxed);
 	}
@@ -1060,7 +1061,7 @@ void SynthParamBridge::snapshotFromEngine(const VstSound& sound, ParamManagerFor
                                             bool arpBypass, bool stutterTrigger) noexcept {
 	auto* patched = pm.getPatchedParamSet();
 	auto* unpatched = pm.getUnpatchedParamSet();
-	auto& mutableReverb = const_cast<deluge::dsp::Reverb&>(ctx.reverb);
+	auto& mutableReverb = const_cast<ReverbWithFilterMemory&>(ctx.reverb);
 	auto& mutableComp = const_cast<RMSFeedbackCompressor&>(sound.compressor);
 
 	for (std::size_t i = 0; i < params_.size(); ++i) {
@@ -1279,11 +1280,17 @@ void SynthParamBridge::syncSnapshotToApvtsOnMessageThread(juce::AudioProcessorVa
 	isSyncingFromPreset_.store(true, std::memory_order_release);
 	const uint64_t targetGen = presetGeneration_.load(std::memory_order_acquire);
 	for (std::size_t i = 0; i < params_.size(); ++i) {
+		if (isEditedSinceLoad(i)) {
+			continue; // the audio thread takes it from the host once this is done
+		}
 		if (auto* param = apvts.getParameter(params_[i].id)) {
 			const float targetVal = pendingPresetValues_[i].load(std::memory_order_relaxed);
 			const float norm = param->convertTo0to1(targetVal);
 			if (std::abs(param->getValue() - norm) > kDirtyEpsilon) {
 				param->setValueNotifyingHost(norm);
+			}
+			if (params_[i].rawValue != nullptr) {
+				editsSinceLoad_.setBaseline(i, params_[i].rawValue->load(std::memory_order_relaxed));
 			}
 		}
 	}
@@ -1869,6 +1876,7 @@ void FxParamBridge::bind(juce::AudioProcessorValueTreeState& apvts) {
 		params_.push_back(std::move(bp));
 	}
 	pendingPresetValues_ = std::vector<std::atomic<float>>(params_.size());
+	editsSinceLoad_.resize(params_.size());
 	for (std::size_t i = 0; i < params_.size(); ++i) {
 		pendingPresetValues_[i].store(params_[i].lastApplied, std::memory_order_relaxed);
 	}
@@ -2052,7 +2060,7 @@ void FxParamBridge::applyDirtyParamsToEngine(GlobalEffectable& fx, ParamManagerF
 void FxParamBridge::snapshotFromEngine(const GlobalEffectable& fx, ParamManagerForTimeline& pm,
                                          const EngineContext& ctx, const FxRuntimeSettings& runtime) noexcept {
 	auto* unpatched = pm.getUnpatchedParamSet();
-	auto& mutableReverb = const_cast<deluge::dsp::Reverb&>(ctx.reverb);
+	auto& mutableReverb = const_cast<ReverbWithFilterMemory&>(ctx.reverb);
 	auto& mutableComp = const_cast<RMSFeedbackCompressor&>(fx.compressor);
 
 	for (std::size_t i = 0; i < params_.size(); ++i) {
@@ -2190,11 +2198,17 @@ void FxParamBridge::syncSnapshotToApvtsOnMessageThread(juce::AudioProcessorValue
 	isSyncingFromPreset_.store(true, std::memory_order_release);
 	const uint64_t targetGen = presetGeneration_.load(std::memory_order_acquire);
 	for (std::size_t i = 0; i < params_.size(); ++i) {
+		if (isEditedSinceLoad(i)) {
+			continue; // the audio thread takes it from the host once this is done
+		}
 		if (auto* param = apvts.getParameter(params_[i].id)) {
 			const float targetVal = pendingPresetValues_[i].load(std::memory_order_relaxed);
 			const float norm = param->convertTo0to1(targetVal);
 			if (std::abs(param->getValue() - norm) > kDirtyEpsilon) {
 				param->setValueNotifyingHost(norm);
+			}
+			if (params_[i].rawValue != nullptr) {
+				editsSinceLoad_.setBaseline(i, params_[i].rawValue->load(std::memory_order_relaxed));
 			}
 		}
 	}

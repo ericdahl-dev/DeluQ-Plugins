@@ -361,3 +361,102 @@ TEST_CASE("FxEditorTest: a double-click returns a control to its default", "[gui
 	doubleClick(rack.getInputTrimSlider());
 	REQUIRE(proc->getApvts().getRawParameterValue("input_trim")->load() == Catch::Approx(0.0f).margin(0.001));
 }
+
+TEST_CASE("FxEditorTest: a double-click on OUTPUT does not jump the value first", "[gui][fx_window]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	using namespace deluge::vst;
+
+	auto proc = std::make_unique<FxProcessor>();
+	proc->prepareToPlay(44100.0, 64);
+	std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+	auto* fxEditor = dynamic_cast<FxEditor*>(editor.get());
+	REQUIRE(fxEditor != nullptr);
+
+	auto& slider = fxEditor->getRackViewForTesting().getOutputTrimSlider();
+	REQUIRE(slider.getWidth() > 0);
+	setParamDenorm(*proc, "output_trim", -6.0f);
+
+	auto* param = proc->getApvts().getParameter("output_trim");
+	REQUIRE(param != nullptr);
+	struct Listener final : juce::AudioProcessorParameter::Listener {
+		explicit Listener(juce::RangedAudioParameter& p) : param(p) {}
+		void parameterValueChanged(int, float newValue) override {
+			sawAboveZero = sawAboveZero || param.convertFrom0to1(newValue) > 0.0f;
+		}
+		void parameterGestureChanged(int, bool) override {}
+		juce::RangedAudioParameter& param;
+		bool sawAboveZero{false};
+	} listener(*static_cast<juce::RangedAudioParameter*>(param));
+	param->addListener(&listener);
+
+	const auto now = juce::Time::getCurrentTime();
+	const juce::Point<float> at(static_cast<float>(slider.getWidth() - 2),
+	                            static_cast<float>(slider.getHeight()) * 0.5f);
+	auto event = [&](int clicks) {
+		return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys(), 0.0f, 0.0f,
+		                        0.0f, 0.0f, 0.0f, &slider, &slider, now, at, now, clicks, false);
+	};
+	slider.mouseDown(event(1));
+	slider.mouseUp(event(1));
+	slider.mouseDown(event(2));
+	slider.mouseDoubleClick(event(2));
+	slider.mouseUp(event(2));
+
+	param->removeListener(&listener);
+	REQUIRE_FALSE(listener.sawAboveZero);
+	REQUIRE(proc->getApvts().getRawParameterValue("output_trim")->load() == Catch::Approx(0.0f).margin(0.001));
+
+	// A drag moves the bar's end as far as the pointer: a quarter of the width is a quarter of the range
+	const float start = param->getValue();
+	const auto dragged = at.translated(-0.25f * static_cast<float>(slider.getWidth()), 0.0f);
+	slider.mouseDown(event(1));
+	slider.mouseDrag(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), dragged, juce::ModifierKeys(),
+	                                  0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &slider, &slider, now, at, now, 1, true));
+	slider.mouseUp(event(1));
+	REQUIRE(param->getValue() == Catch::Approx(start - 0.25f).margin(0.01));
+}
+
+TEST_CASE("FxEditorTest: closing the editor ends an OUTPUT drag gesture", "[gui][fx_window]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	using namespace deluge::vst;
+
+	auto proc = std::make_unique<FxProcessor>();
+	proc->prepareToPlay(44100.0, 64);
+	auto* param = proc->getApvts().getParameter("output_trim");
+	REQUIRE(param != nullptr);
+
+	struct Listener final : juce::AudioProcessorParameter::Listener {
+		void parameterValueChanged(int, float) override {}
+		void parameterGestureChanged(int, bool starting) override {
+			if (starting) {
+				++begins;
+			}
+			else {
+				++ends;
+			}
+		}
+		int begins{0};
+		int ends{0};
+	} listener;
+	param->addListener(&listener);
+
+	std::unique_ptr<juce::AudioProcessorEditor> editor(proc->createEditor());
+	auto* fxEditor = dynamic_cast<FxEditor*>(editor.get());
+	REQUIRE(fxEditor != nullptr);
+	auto& slider = fxEditor->getRackViewForTesting().getOutputTrimSlider();
+	REQUIRE(slider.getWidth() > 0);
+
+	const auto now = juce::Time::getCurrentTime();
+	const juce::Point<float> at(static_cast<float>(slider.getWidth()) * 0.5f,
+	                            static_cast<float>(slider.getHeight()) * 0.5f);
+	const juce::MouseEvent down(juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys(), 0.0f, 0.0f,
+	                            0.0f, 0.0f, 0.0f, &slider, &slider, now, at, now, 1, false);
+	slider.mouseDown(down);
+	slider.mouseDrag(down);
+	REQUIRE(listener.begins == 1);
+	REQUIRE(listener.ends == 0);
+
+	editor.reset();
+	param->removeListener(&listener);
+	REQUIRE(listener.begins == listener.ends);
+}

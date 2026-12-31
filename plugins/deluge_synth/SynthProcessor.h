@@ -13,6 +13,7 @@
 #if DELUQ_PLUGIN
 #include "plugins/deluq/DeluqPlugin.h"
 #endif
+#include "modulation/sidechain/sidechain.h"
 #include <array>
 #include <atomic>
 #include <bitset>
@@ -20,6 +21,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -165,6 +167,9 @@ public:
 	void setArpNotePattern(const std::array<int8_t, PATTERN_MAX_BUFFER_SIZE>& pattern);
 
 private:
+#if DELUQ_PLUGIN
+	friend struct DeluqTests; // DeluQ: compares the sound that plays with the one that is saved
+#endif
 	void handleAsyncUpdate() override;
 	void timerCallback() override;
 	void scheduleSyncPollOnMessageThread();
@@ -185,6 +190,8 @@ private:
 	[[nodiscard]] std::size_t samplesToNextTick() const noexcept;
 	void processInternalChunk(std::span<StereoSample> outAudio,
 	                          std::span<const BlockResampler::TimedMidiEvent> chunkEvents);
+	/// The level the reverb comes back at, dipping with the sound's own sidechain.
+	int32_t renderReverbSidechain(int32_t sideChainHitPending, std::size_t numSamples);
 	void handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, ModelStackWithThreeMainThings* ms);
 	void applyPendingPresetOnAudioThread();
 	/// Queues the preset for the audio thread, or applies it here when audio is stopped. Caller holds nonRtStateMutex_.
@@ -223,6 +230,7 @@ private:
 	double chunkPpqAccumulator_{0.0};
 	uint32_t lastConsumedSideChainHitTime_{0};
 	bool hasConsumedSideChainHit_{false};
+	SideChain reverbSidechain_; // the firmware's AudioEngine::reverbSidechain
 
 	// Per-channel Sustain Pedal CC64 hold tracker (audio-thread only)
 	std::array<bool, 16> sustainPedalDown_{};
@@ -254,6 +262,7 @@ private:
 	bool hasLocalPatchCableEdits_{false};
 	PatchCableSnapshot cachedBaseCableSnap_{};
 	std::vector<ModCommand> pendingModShadow_;
+	std::optional<ModCommand> heldModCommand_; // audio thread: made for a preset that hasn't been taken yet
 
 	// DX7 inspection & edit state (per source 0..1)
 	struct Dx7ShadowEdit {

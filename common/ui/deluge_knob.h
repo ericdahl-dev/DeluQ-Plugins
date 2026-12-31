@@ -24,6 +24,9 @@ inline constexpr const char* kCenteredSliderProperty = "delugeCentered";
 /// Drag-and-drop payload prefix for ModSourcePill -> DelugeKnob cable creation.
 inline constexpr const char* kModSourceDragPrefix = "deluge_mod_src:";
 
+/// Ends a slider drag so the attachment can close the host change gesture.
+void endActiveSliderGesture(juce::Slider& slider) noexcept;
+
 /// Hardware-styled rotary parameter knob with APVTS attachment, safe dynamic rebinding,
 /// dimmed/N/A overlay, Massive-style layered modulation depth arcs + up to 3 slot badges,
 /// and DragAndDropTarget support.

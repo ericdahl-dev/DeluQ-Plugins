@@ -28,7 +28,7 @@ echo '// more' >>"$copy/engine/hosted/CMakeLists.txt"
 expect 0 'The shared files are those of' "a change to DeluQ's synths"
 sed -i.bak '1i// more' "$copy/engine/deluge/processing/sound/sound.cpp" && rm "$copy/engine/deluge/processing/sound/sound.cpp.bak"
 expect 1 'changed without a mark: engine/deluge/processing/sound/sound.cpp' 'a change without a mark beside the hooks'
-git -C "$copy" checkout -q 1f3656ef69ffc3cae28d211f87418d26d9c89519 -- plugins/deluge_synth/SynthProcessor.h
+git -C "$copy" checkout -q "$(sed -n 's/^commit=//p' "$copy/scripts/shared-code.sh")" -- plugins/deluge_synth/SynthProcessor.h
 expect 1 'listed as a hook, but the same: plugins/deluge_synth/SynthProcessor.h' 'a hook that is gone'
 git -C "$copy" checkout -q --orphan squashed
 git -C "$copy" -c user.name=x -c user.email=x@example.com commit -q -m squashed

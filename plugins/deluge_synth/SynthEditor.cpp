@@ -127,7 +127,6 @@ SynthEditor::SynthEditor(SynthProcessor& proc) : AudioProcessorEditor(proc), pro
 	mainView_->onCableSummaryChanged = [this]() { refreshHeaderAndBanner(); };
 	addAndMakeVisible(*mainView_);
 
-	lastObservedPresetGen_ = processor_.getParamBridge().presetGeneration();
 	if (processor_.getParamBridge().isSyncingFromPreset()) {
 		processor_.getParamBridge().syncSnapshotToApvtsOnMessageThread(processor_.getApvts());
 	}
@@ -351,9 +350,7 @@ void SynthEditor::loadXmlString(const juce::String& xml, const juce::String& pat
 
 void SynthEditor::timerCallback() {
 	processor_.drainRetiredSnapshotsForUi();
-	const uint64_t gen = processor_.getParamBridge().presetGeneration();
-	if (gen != lastObservedPresetGen_ || processor_.getParamBridge().isSyncingFromPreset()) {
-		lastObservedPresetGen_ = gen;
+	if (processor_.getParamBridge().isSyncingFromPreset()) {
 		processor_.getParamBridge().syncSnapshotToApvtsOnMessageThread(processor_.getApvts());
 	}
 	else if (processor_.getParamBridge().hasPendingModeSync()) {

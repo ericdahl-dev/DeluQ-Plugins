@@ -40,7 +40,7 @@ std::string serializeFxDoc(VstFxHost& fx, ParamManagerForTimeline& pm, EngineCon
 	writer.writeAttribute("sidechainSyncType", rt.sidechainSyncType);
 	writer.writeOpeningTagEnd();
 
-	auto& rev = const_cast<deluge::dsp::Reverb&>(ctx.reverb);
+	auto& rev = const_cast<ReverbWithFilterMemory&>(ctx.reverb);
 	writer.writeOpeningTagBeginning("reverb");
 	writer.writeAttribute("model", static_cast<int32_t>(rev.getModel()));
 	writer.writeAttribute("room", juce::String(rev.getRoomSize(), 6).toRawUTF8());
@@ -214,9 +214,8 @@ void FxProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
 		if (midiScratch_.size() >= static_cast<std::size_t>(BlockResampler::kMaxMidiEvents)) {
 			break;
 		}
-		const auto msg = meta.getMessage();
-		const auto* raw = msg.getRawData();
-		const int rawSize = msg.getRawDataSize();
+		const auto* raw = meta.data; // meta.getMessage() would copy, and allocate for a long SysEx
+		const int rawSize = meta.numBytes;
 		if (rawSize <= 0 || raw[0] >= 0xF0u) {
 			continue;
 		}
@@ -519,10 +518,31 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 			fx_->processReverbSendAndVolume(wetSpan, ctx_->reverbMemory.data(), combinedPostFxVol, postReverbVolume,
 			                                revSendAmount, panParam >> 1, false);
 		}
-		if (reverbActive || (modFxActive && fx_->getActiveModFXType(&paramManager_) == ModFXType::GRAIN)) {
-			// The firmware's reverbOutputVolume in renderReverb() with no sidechain ducking: (2^29 >> 15) * (2^29 >> 14)
-			ctx_->reverb.setPanLevels(1 << 29, 1 << 29);
-			ctx_->reverb.process(std::span<int32_t>(ctx_->reverbMemory.data(), n), wetSpan);
+	}
+	const bool reverbFed =
+	    reverbActive || (modFxActive && fx_->getActiveModFXType(&paramManager_) == ModFXType::GRAIN);
+	if (reverbFed) {
+		reverbTailSamples_ = kReverbQuietSamples;
+	}
+	if (reverbTailSamples_ > 0) {
+		// The firmware's reverbOutputVolume in renderReverb() with no sidechain ducking: (2^29 >> 15) * (2^29 >> 14)
+		ctx_->reverb.setPanLevels(1 << 29, 1 << 29);
+		const std::span<int32_t> reverbIn(ctx_->reverbMemory.data(), n);
+		if (reverbFed) {
+			ctx_->reverb.process(reverbIn, wetSpan);
+		}
+		else {
+			// With the send at zero the reverb rings out, as on the Deluge, and stops once it has gone quiet
+			alignas(64) std::array<StereoSample, BlockResampler::kInternalBlockSize> tail{};
+			ctx_->reverb.process(reverbIn, std::span<StereoSample>(tail.data(), n));
+			bool audible = false;
+			for (std::size_t i = 0; i < n; ++i) {
+				audible = audible || tail[i].l > kReverbQuietLevel || tail[i].l < -kReverbQuietLevel
+				          || tail[i].r > kReverbQuietLevel || tail[i].r < -kReverbQuietLevel;
+				wetBuf[i].l = add_saturate(wetBuf[i].l, tail[i].l);
+				wetBuf[i].r = add_saturate(wetBuf[i].r, tail[i].r);
+			}
+			reverbTailSamples_ = audible ? kReverbQuietSamples : reverbTailSamples_ - static_cast<int>(n);
 		}
 	}
 
@@ -538,15 +558,7 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 
 	// 9. Optional SideChain Ducking (triggered by MIDI Note-On and/or tempo beat grid)
 	if (sidechainDuckActive) {
-		if (runtime_.sidechainMidiDuckEnabled) {
-			for (const auto& ev : chunkEvents) {
-				if ((ev.status & 0xF0u) == 0x90u && ev.data2 > 0) {
-					const int32_t strength =
-					    static_cast<int32_t>(std::llround((static_cast<double>(ev.data2) / 127.0) * 2147483647.0));
-					fx_->sidechain.registerHit(strength);
-				}
-			}
-		}
+		int beatHits[2] = {-1, -1}; // samples into this chunk: a hit that is due already, and the next beat
 		if (runtime_.sidechainSyncLevel > 0 && ctx_->transport.isPlaying) {
 			uint32_t ticksPerPeriod = std::max<uint32_t>(1u, 3u << (9 - runtime_.sidechainSyncLevel));
 			if (runtime_.sidechainSyncType == 1) { // Triplet
@@ -555,27 +567,62 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 			else if (runtime_.sidechainSyncType == 2) { // Dotted
 				ticksPerPeriod = std::max<uint32_t>(1u, (ticksPerPeriod * 3u) / 2u);
 			}
-			const int64_t tickNow = static_cast<int64_t>(chunkPpqAccumulator_ * 96.0);
-			const int64_t stepIdx = tickNow / static_cast<int64_t>(ticksPerPeriod);
+			const double periodPpq = static_cast<double>(ticksPerPeriod) / 96.0;
+			// The margin keeps a beat that was hit at the end of the last chunk from rounding back to before it
+			const int64_t stepIdx = static_cast<int64_t>((chunkPpqAccumulator_ / periodPpq) + 1.0e-6);
 			if (stepIdx != lastSidechainSyncStep_) {
 				lastSidechainSyncStep_ = stepIdx;
-				fx_->sidechain.registerHit(ONE_Q31);
+				beatHits[0] = 0;
+			}
+			const double ppqPerSample = ctx_->transport.bpm / (60.0 * BlockResampler::kInternalSampleRate);
+			const double samplesToNext = std::ceil(
+			    (((static_cast<double>(stepIdx + 1) * periodPpq) - chunkPpqAccumulator_) / ppqPerSample) - 1.0e-3);
+			if (samplesToNext < static_cast<double>(n)) {
+				lastSidechainSyncStep_ = stepIdx + 1;
+				beatHits[1] = std::max(0, static_cast<int>(samplesToNext));
 			}
 		}
 
-		const int32_t scVal = fx_->sidechain.render(static_cast<uint16_t>(n),
-		                                            unpatched->getValue(params::UNPATCHED_SIDECHAIN_SHAPE));
-		// scVal is in [-ONE_Q31, 0] (0 = no ducking, -ONE_Q31 = full duck)
+		// The firmware ends its render windows where notes and beats fall, so here too each hit starts a new part
 		const double scDepth = std::clamp(static_cast<double>(runtime_.sidechainDuckAmount), 0.0, 1.0);
-		const double duckFrac = std::clamp(-static_cast<double>(scVal) / 2147483648.0, 0.0, 1.0) * scDepth;
-		const double duckGain = std::clamp(1.0 - duckFrac, 0.0, 1.0);
-		sidechainDuckGain_.store(static_cast<float>(duckGain), std::memory_order_relaxed);
-		if (duckGain < 0.9999) {
-			for (StereoSample& s : wetSpan) {
-				s.l = static_cast<int32_t>(std::llround(static_cast<double>(s.l) * duckGain));
-				s.r = static_cast<int32_t>(std::llround(static_cast<double>(s.r) * duckGain));
+		const int numSamples = static_cast<int>(n);
+		double duckGain = 1.0;
+		for (int start = 0; start < numSamples;) {
+			int end = numSamples;
+			const auto hitAt = [&](int pos, int32_t strength) {
+				if (pos == start) {
+					fx_->sidechain.registerHit(strength);
+				}
+				else if (pos > start) {
+					end = std::min(end, pos);
+				}
+			};
+			hitAt(beatHits[0], ONE_Q31);
+			hitAt(beatHits[1], ONE_Q31);
+			if (runtime_.sidechainMidiDuckEnabled) {
+				for (const auto& ev : chunkEvents) {
+					if ((ev.status & 0xF0u) == 0x90u && ev.data2 > 0) {
+						hitAt(std::clamp<int>(ev.sampleOffset, 0, numSamples - 1),
+						      static_cast<int32_t>(std::llround((static_cast<double>(ev.data2) / 127.0) * 2147483647.0)));
+					}
+				}
 			}
+
+			const int32_t scVal = fx_->sidechain.render(static_cast<uint16_t>(end - start),
+			                                            unpatched->getValue(params::UNPATCHED_SIDECHAIN_SHAPE));
+			// scVal is in [-ONE_Q31, 0] (0 = no ducking, -ONE_Q31 = full duck)
+			const double duckFrac = std::clamp(-static_cast<double>(scVal) / 2147483648.0, 0.0, 1.0) * scDepth;
+			duckGain = std::clamp(1.0 - duckFrac, 0.0, 1.0);
+			if (duckGain < 0.9999) {
+				for (StereoSample& s : wetSpan.subspan(static_cast<std::size_t>(start),
+				                                       static_cast<std::size_t>(end - start))) {
+					s.l = static_cast<int32_t>(std::llround(static_cast<double>(s.l) * duckGain));
+					s.r = static_cast<int32_t>(std::llround(static_cast<double>(s.r) * duckGain));
+				}
+			}
+			start = end;
 		}
+		sidechainDuckGain_.store(static_cast<float>(duckGain), std::memory_order_relaxed);
 	}
 	else {
 		sidechainDuckGain_.store(1.0f, std::memory_order_relaxed);
@@ -769,7 +816,7 @@ void FxProcessor::timerCallback() {
 	if (paramBridge_.isSyncingFromPreset()) {
 		paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
 	}
-	if (!paramBridge_.isSyncingFromPreset() && !presetHandoff_.hasPending()
+	if (!presetHandoff_.hasPending() && !paramBridge_.isSyncingFromPreset()
 	    && !presetHandoff_.hasRetired()) {
 		stopTimer();
 	}
@@ -810,6 +857,7 @@ Error FxProcessor::loadDelugeFxXmlPreset(std::string_view xml) {
 		std::lock_guard<std::mutex> lock(stateCacheMutex_);
 		cachedFxXml_ = snap->serializedXml;
 	}
+	paramBridge_.startEditsSinceLoad();
 	presetHandoff_.publish(std::move(snap));
 	if (isPrepared_.load(std::memory_order_acquire)) {
 		scheduleSyncPollOnMessageThread();
@@ -863,12 +911,14 @@ void FxProcessor::resetToNeutral() {
 }
 
 std::string FxProcessor::exportDelugeFxXmlPreset() {
+	// Until APVTS has caught up with the latest loaded preset, it still holds the settings before
+	const bool apvtsIsBehind = presetHandoff_.hasPending() || paramBridge_.isSyncingFromPreset();
 	std::string baseXml;
 	{
 		std::lock_guard<std::mutex> lock(stateCacheMutex_);
 		baseXml = cachedFxXml_;
 	}
-	if (presetHandoff_.hasPending() || paramBridge_.isSyncingFromPreset()) {
+	if (apvtsIsBehind && !paramBridge_.hasEditsSinceLoad()) {
 		return baseXml;
 	}
 	auto snap = parseFxXmlToSnapshot(baseXml);
@@ -880,7 +930,7 @@ std::string FxProcessor::exportDelugeFxXmlPreset() {
 	FxParamBridge tmpBridge;
 	tmpBridge.bind(apvts_);
 	tmpBridge.snapshotFromEngine(*snap->fxHost, snap->paramManager, *snap->scratchCtx, snap->runtime);
-	tmpBridge.markSyncedForExport();
+	tmpBridge.markSyncedForExport(apvtsIsBehind ? &paramBridge_ : nullptr);
 	tmpBridge.applyDirtyParamsToEngine(*snap->fxHost, snap->paramManager, *snap->scratchCtx, snap->runtime);
 
 	std::string out = serializeFxDoc(*snap->fxHost, snap->paramManager, *snap->scratchCtx,

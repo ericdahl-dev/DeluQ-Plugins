@@ -83,7 +83,6 @@ private:
 	std::unique_ptr<SynthMainView> mainView_;
 
 	std::unique_ptr<juce::FileChooser> fileChooser_;
-	uint64_t lastObservedPresetGen_{0};
 	juce::String hoverSevenSegText_;
 	int hoverCountdownTicks_{0};
 	int initArmedTicks_{0}; // Init resets the sound only on a second press while this runs

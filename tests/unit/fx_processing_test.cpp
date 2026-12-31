@@ -1,5 +1,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "host_shim/memory_shim.h"
 #include "plugins/deluge_fx/FxProcessor.h"
@@ -954,4 +955,164 @@ TEST_CASE("FxProcessingTest: the reverb is as loud against the dry sound as on a
 	// Measured on an audio track in a whole song rendered by the firmware's engine
 	CHECK(reverbOverDryDb(0) == Catch::Approx(-0.46).margin(0.5));  // Freeverb
 	CHECK(reverbOverDryDb(1) == Catch::Approx(-10.75).margin(0.5)); // Mutable
+}
+
+TEST_CASE("FxProcessingTest: a knob turned right after a preset was chosen keeps its place", "[ws5][fx][state]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	deluge::vst::FxProcessor plugin;
+	plugin.prepareToPlay(44100.0, 512);
+	juce::AudioBuffer<float> audio(2, 512);
+	juce::MidiBuffer midi;
+	audio.clear();
+	plugin.processBlock(audio, midi);
+	plugin.getApvts().getParameter("lpf_res")->setValueNotifyingHost(0.4f); // the settings before
+	plugin.processBlock(audio, midi);
+	plugin.resetToNeutral();
+	if (GENERATE(false, true)) {
+		plugin.processBlock(audio, midi); // the audio thread has taken it, the host hasn't heard yet
+	}
+	plugin.getApvts().getParameter("dry_wet")->setValueNotifyingHost(0.25f);
+
+	juce::MemoryBlock project;
+	plugin.getStateInformation(project);
+	deluge::vst::FxProcessor reopened;
+	reopened.setStateInformation(project.getData(), static_cast<int>(project.getSize()));
+	plugin.flushPendingPresetForTesting();
+	plugin.processBlock(audio, midi);
+	for (auto* p : {&plugin, &reopened}) {
+		CHECK(p->getApvts().getParameter("dry_wet")->getValue() == Catch::Approx(0.25f).margin(0.001));
+		CHECK(p->getApvts().getParameter("lpf_res")->getValue() == Catch::Approx(0.0f).margin(0.001));
+	}
+	plugin.releaseResources();
+}
+
+TEST_CASE("FxProcessingTest: the reverb rings out when its send goes to zero", "[ws5][fx][reverb]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	deluge::vst::FxProcessor fx;
+	fx.prepareToPlay(44100.0, 64);
+	setParamNorm(fx, "reverb_amount", 1.0f);
+	juce::Random noise(1);
+	// The loudest sample while `seconds` of noise at `level` go in
+	const auto peak = [&](double seconds, float level) {
+		juce::AudioBuffer<float> audio(2, 64);
+		juce::MidiBuffer midi;
+		float loudest = 0.0f;
+		for (int b = 0; b < static_cast<int>(seconds * 44100.0 / 64.0); ++b) {
+			for (int i = 0; i < 64; ++i) {
+				audio.setSample(0, i, level * (noise.nextFloat() * 2.0f - 1.0f));
+				audio.setSample(1, i, level * (noise.nextFloat() * 2.0f - 1.0f));
+			}
+			fx.processBlock(audio, midi);
+			loudest = std::max(loudest, audio.getMagnitude(0, 64));
+		}
+		return loudest;
+	};
+	(void)peak(0.5, 0.5f);
+	(void)peak(0.05, 0.0f);
+	const float ringing = peak(0.1, 0.0f);
+	REQUIRE(ringing > 0.001f);
+	setParamNorm(fx, "reverb_amount", 0.0f);
+	(void)peak(0.01, 0.0f); // what was on its way out already
+	CHECK(peak(0.1, 0.0f) > 0.2f * ringing);
+	(void)peak(20.0, 0.0f);
+	CHECK(peak(0.1, 0.0f) == 0.0f);
+	setParamNorm(fx, "reverb_amount", 1.0f); // nothing old comes back
+	CHECK(peak(0.1, 0.0f) < 1.0e-5f);
+	fx.releaseResources();
+}
+
+TEST_CASE("FxProcessingTest: Freeverb keeps the reverb filter settings it doesn't use", "[ws5][fx][state][reverb]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	deluge::vst::FxProcessor fx;
+	fx.prepareToPlay(44100.0, 64);
+	setParamDenorm(fx, "reverb_model", 0.0f);
+	setParamNorm(fx, "reverb_hpf", 0.3f);
+	setParamNorm(fx, "reverb_lpf", 0.6f);
+	juce::AudioBuffer<float> audio(2, 64);
+	juce::MidiBuffer midi;
+	audio.clear();
+	fx.processBlock(audio, midi);
+	deluge::vst::FxProcessor other;
+	REQUIRE(other.loadDelugeFxXmlPreset(fx.exportDelugeFxXmlPreset()) == Error::NONE);
+	CHECK(other.getApvts().getParameter("reverb_hpf")->getValue() == Catch::Approx(0.3f).margin(0.001));
+	CHECK(other.getApvts().getParameter("reverb_lpf")->getValue() == Catch::Approx(0.6f).margin(0.001));
+	fx.releaseResources();
+}
+
+TEST_CASE("FxProcessingTest: the sidechain ducks on the sample of its hit", "[ws5][fx][sidechain_sync]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	// Where a steady input first gets quieter after `from`: the envelope only rises between hits
+	const auto firstDip = [](const std::vector<float>& out, int from) {
+		for (int i = from; i < static_cast<int>(out.size()); ++i) {
+			if (out[static_cast<std::size_t>(i)] < out[static_cast<std::size_t>(i - 1)] - 1.0e-5f) {
+				return i;
+			}
+		}
+		return -1;
+	};
+	const auto render = [](SidechainRig& rig, int noteAt) {
+		std::vector<float> out;
+		for (int pos = 0; pos < 30000; pos += SidechainRig::kBlock) {
+			juce::AudioBuffer<float> audio(2, SidechainRig::kBlock);
+			for (int i = 0; i < SidechainRig::kBlock; ++i) {
+				audio.setSample(0, i, 0.5f);
+				audio.setSample(1, i, 0.5f);
+			}
+			juce::MidiBuffer midi;
+			if (noteAt >= pos && noteAt < pos + SidechainRig::kBlock) {
+				midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(127)), noteAt - pos);
+			}
+			rig.fx.processBlock(audio, midi);
+			out.insert(out.end(), audio.getReadPointer(0), audio.getReadPointer(0) + SidechainRig::kBlock);
+			rig.playHead.ppq += (SidechainRig::kBlock / 44100.0) * 2.0;
+		}
+		return out;
+	};
+	SECTION("a note") {
+		for (int noteAt : {6400, 6440, 6463}) {
+			SidechainRig rig;
+			rig.playHead.playing = false;
+			setParamNorm(rig.fx, "sidechain_midi_trig", 1.0f);
+			INFO("note at " << noteAt);
+			CHECK(firstDip(render(rig, noteAt), 1000) == noteAt + rig.fx.getLatencySamples());
+		}
+	}
+	SECTION("a beat") {
+		SidechainRig rig;
+		setParamDenorm(rig.fx, "sidechain_sync", 4.0f); // one beat, 22050 samples at 120 bpm: 34 into a chunk
+		CHECK(firstDip(render(rig, -1), 10000) == 22050 + rig.fx.getLatencySamples());
+	}
+}
+
+TEST_CASE("FxProcessingTest: the reverb dips with the sidechain", "[ws5][fx][reverb][sidechain_sync]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	SidechainRig rig;
+	rig.playHead.playing = false;
+	setParamNorm(rig.fx, "sidechain_midi_trig", 1.0f);
+	setParamNorm(rig.fx, "reverb_amount", 1.0f);
+	juce::Random noise(1);
+	const auto level = [&](int blocks, float in, bool hit) {
+		juce::AudioBuffer<float> audio(2, 64);
+		for (int b = 0; b < blocks; ++b) {
+			for (int i = 0; i < 64; ++i) {
+				audio.setSample(0, i, in * (noise.nextFloat() * 2.0f - 1.0f));
+				audio.setSample(1, i, in * (noise.nextFloat() * 2.0f - 1.0f));
+			}
+			juce::MidiBuffer midi;
+			if (hit && b == 0) {
+				midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(127)), 0);
+			}
+			rig.fx.processBlock(audio, midi);
+		}
+		return audio.getMagnitude(0, 64);
+	};
+	(void)level(400, 0.5f, false);
+	const float ringing = level(10, 0.0f, false); // only the reverb is left
+	REQUIRE(ringing > 0.001f);
+	float quietest = ringing;
+	(void)level(1, 0.0f, true);
+	for (int i = 0; i < 30; ++i) {
+		quietest = std::min(quietest, level(1, 0.0f, false));
+	}
+	CHECK(quietest < 0.05f * ringing);
 }

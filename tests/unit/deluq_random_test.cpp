@@ -4,19 +4,53 @@
 #include "DeluqEditor.h"
 #include "deluq_test_tools.h"
 #include "host_shim/memory_shim.h"
+#include "host_shim/xml_memory_io.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
 #include <random>
 #include <set>
+#include <sstream>
 #include <thread>
 
 using namespace deluq_test;
 using namespace deluq;
 using ButtonKind = FrameButton::Kind;
 
+namespace deluge::vst {
+struct DeluqTests {
+	/// The audio thread's own sound as a preset, while there is no audio thread.
+	static std::string playing(SynthProcessor& plugin) {
+		ScopedEngineContext const scope(*plugin.ctx_);
+		return MemoryXMLSerializer::serializeSoundPatch(*plugin.sound_, plugin.paramManager_, *plugin.ctx_);
+	}
+};
+} // namespace deluge::vst
+
 namespace {
+std::string soundIn(std::string const& state) {
+	std::string const end = "</sound>";
+	size_t const from = state.find("<sound"), to = state.find(end);
+	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + state.substr(from, to + end.size() - from) + "\n";
+}
+/// The lines that aren't the same, but for how many voices the synth has: M24 says that of the model that plays, a file of its record's, and
+/// nothing that reads it goes by it.
+std::string differences(std::string const& saved, std::string const& plays) {
+	std::istringstream one(saved), other(plays);
+	std::string all, a, b;
+	while (true) {
+		bool const more = bool(std::getline(one, a)), too = bool(std::getline(other, b));
+		if (!more && !too) {
+			return all;
+		}
+		if (!more || !too || (a != b && !a.contains("hostedVoices="))) {
+			all += "saved " + (more ? a : "nothing") + ", plays " + (too ? b : "nothing") + "\n";
+		}
+		a.clear();
+		b.clear();
+	}
+}
 int fromEnvironment(char const* name, int otherwise) {
 	char const* const text = std::getenv(name);
 	return text != nullptr ? std::atoi(text) : otherwise;
@@ -85,7 +119,7 @@ private:
 			midi.clear();
 			int const frames = dice_(4) == 0 ? 1 + dice_(frames_) : frames_; // a host may give less than it said
 			std::set<int> begun;
-			for (int i = dice_(2048) < frames * 2 ? dice_(8) : 0; i > 0; i--) { // as much in small blocks as in large ones
+			for (int i = dice_(2048) < std::max(2 * frames, 64) ? dice_(8) : 0; i > 0; i--) { // a player's flood, in small blocks too
 				int const channel = dice_(8) == 0 ? dice_(16) : 0, note = 30 + dice_(60), at = dice_(frames);
 				switch (dice_(6)) {
 				case 0:
@@ -267,6 +301,7 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 			turn(plugin, 5, 0);
 		}
 		float const left = audio.quiet(90);
+		INFO("left " << left);
 		if (model.synth() != 5) { // M24's plucked string can ring for ever with a long LENGTH: that is DeluQ's to cure
 			CHECK(left < 0.0001f);
 		}
@@ -284,27 +319,10 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 			CHECK(std::abs(again.getParameters()[i]->getValue() - plugin.getParameters()[i]->getValue()) < 0.0000001f); // a sound keeps 32 bits of it
 			CHECK(again.deluq().knobs[i].word().set() == plugin.deluq().knobs[i].word().set());
 		}
-		// The one that played goes on from where it was, and its slow movements stand elsewhere: so as loud as the other can be
-		auto const loudness = [](SynthProcessor& one) {
-			float least = 1000, most = -1000;
-			for (int i = 0; i < 6; i++) {
-				double sum = 0;
-				auto const heard = played(one, 48);
-				for (float const sample : heard) {
-					sum += double(sample) * sample;
-				}
-				float const db = float(10 * std::log10(sum / double(heard.size()) + 1e-10));
-				least = std::min(least, db);
-				most = std::max(most, db);
-			}
-			return std::pair(least, most);
-		};
-		auto const [itsLeast, itsMost] = loudness(plugin);
-		auto const [least, most] = loudness(again);
-		INFO(itsLeast << " to " << itsMost << " dB, opened again " << least << " to " << most);
-		CHECK(itsLeast < most + 2);
-		CHECK(least < itsMost + 2);
-		SynthProcessor third; // both from the same start: to the byte
+		// What the audio thread plays, value by value, is what was saved
+		CHECK(differences(soundIn(last), deluge::vst::DeluqTests::playing(plugin)) == "");
+		CHECK(differences(soundIn(last), deluge::vst::DeluqTests::playing(again)) == "");
+		SynthProcessor third; // and from the same start they sound the same
 		load(third, last);
 		load(plugin, last);
 		CHECK(played(plugin, 48) == played(third, 48));

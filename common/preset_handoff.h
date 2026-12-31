@@ -28,11 +28,18 @@ public:
 	/// Calls apply(State&) if a preset is waiting, then retires it. Returns whether one was applied.
 	template <typename Apply>
 	bool applyPending(Apply&& apply) {
+		if (pending_.load(std::memory_order_relaxed) == nullptr) {
+			return false;
+		}
+		// Set before the exchange, so that nobody finds the preset neither waiting nor applied
+		applying_.store(true, std::memory_order_relaxed);
 		State* preset = pending_.exchange(nullptr, std::memory_order_acq_rel);
 		if (preset == nullptr) {
+			applying_.store(false, std::memory_order_release);
 			return false;
 		}
 		std::forward<Apply>(apply)(*preset);
+		applying_.store(false, std::memory_order_release);
 		State* head = retired_.load(std::memory_order_relaxed);
 		do {
 			preset->nextRetired = head;
@@ -55,12 +62,16 @@ public:
 		reclaim();
 	}
 
-	[[nodiscard]] bool hasPending() const noexcept { return pending_.load(std::memory_order_acquire) != nullptr; }
+	/// Whether a preset is waiting or being applied. To learn what apply() leaves behind, ask this first.
+	[[nodiscard]] bool hasPending() const noexcept {
+		return pending_.load(std::memory_order_acquire) != nullptr || applying_.load(std::memory_order_acquire);
+	}
 	[[nodiscard]] bool hasRetired() const noexcept { return retired_.load(std::memory_order_acquire) != nullptr; }
 
 private:
 	std::atomic<State*> pending_{nullptr};
 	std::atomic<State*> retired_{nullptr};
+	std::atomic<bool> applying_{false};
 };
 
 } // namespace deluge::vst
