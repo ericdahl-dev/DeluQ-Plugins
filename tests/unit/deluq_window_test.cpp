@@ -273,6 +273,16 @@ std::map<std::string, Drawn> const& states() {
 		      shop.key(Key::leftKey);
 		      shop.key(Key::leftKey);
 	      }}},
+	    {"focus-on-light-tab", {"M24", "M02 SOFT BRASS", [](Shop& shop) { shop.focusOn(shop.button(ButtonKind::Tab, kM24)); }}},
+	    {"focus-on-light-put-back", {"M24", "M02 SOFT BRASS", [](Shop& shop) {
+		      for (int i = 1; i < 4; i++) {
+			      shop.turnTo(i, .5f);
+		      }
+		      shop.focusOn(shop.button(ButtonKind::About));
+		      shop.window().moveModel(modelNamed(shop, "DUO"));
+		      shop.window().settle();
+		      shop.focusOn(shop.button(ButtonKind::PutBack));
+	      }}},
 	    {"about", {"RXL", "R01 KICK", [](Shop& shop) { shop.window().overlay().open(Overlay::Kind::About, false); }}},
 	    {"unknown", {"FM1-8P", "T17 SOUNDTRACK", [](Shop& shop) { shop.loadState(unknownState()); }}},
 	    {"unknown-put-aside", {"FM1-8P", "T17 SOUNDTRACK", [](Shop& shop) {
@@ -313,6 +323,9 @@ TEST_CASE("DeluQ window: every state that the design draws has its words", "[del
 	    {"longest-put-back", "Loaded CHRIS'S SLOW TUNED\xe2\x80\xa6 3 knobs you turned on LIVE AT THE BARN TA\xe2\x80\xa6 are gone."},
 	    {"model-hover", "Model (Knob 1). Saw or square through a filter. Click for the map of all 21."},
 	    {"synth-tab-focus", "MINI. Until you close the set it comes back as you left it, with A05 SAW LEAD."},
+	    {"focus-on-light-tab", "M24. This is the synth that plays."},
+	    {"focus-on-light-put-back", "Put back brings M02 SOFT BRASS on FILTER with the 3 knobs you turned."},
+	    {"about", "RXL plays modified drum voices. See the manual."},
 	    {"unknown", kNothingElse},
 	    {"unknown-put-aside", "Now T17 SOUNDTRACK. Saving the set now drops its own sound; Put back brings it."},
 	};

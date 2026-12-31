@@ -1083,7 +1083,9 @@ void Window::refresh() {
 		}
 	}
 	place();
-	overlay_.repaint();
+	if (overlay_.kind() == Overlay::Kind::Map) { // the host may move MODEL while it is open
+		overlay_.repaint();
+	}
 	if (auto now = says(); !(now == said_) || hasPutBack() != hadPutBack_) {
 		said_ = std::move(now);
 		hadPutBack_ = hasPutBack();
