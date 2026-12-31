@@ -73,7 +73,14 @@ jobs:
           path: .ccache
           key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Test
+        env: # a picture of each state of the window, with the fonts in the plugin
+          DELUQ_PICTURES: ${{ github.workspace }}/pictures
         run: xvfb-run -a ctest --preset linux-release
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: deluq-window-linux
+          path: pictures
       - name: FM1-8P against its own source
         if: ${{ !cancelled() }}
         run: build/linux-release/tests/trial_gate
@@ -127,7 +134,14 @@ jobs:
           path: .ccache
           key: ccache-mac-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Test
+        env: # a picture of each state of the window, with the fonts in the plugin
+          DELUQ_PICTURES: ${{ github.workspace }}/pictures
         run: ctest --preset macos-release
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: deluq-window-mac
+          path: pictures
       - name: FM1-8P against its own source
         if: ${{ !cancelled() }}
         run: build/macos-release/tests/trial_gate
@@ -145,6 +159,7 @@ jobs:
           done
           cp -R plugins/deluq/presets out/Presets
           cp docs/install-mac.md LICENSE NOTICE.md out/
+          cp -R out/DeluQ.vst3/Contents/Resources/Licenses out/Licenses
           ditto -c -k out deluq-plugins-mac.zip
       - uses: actions/upload-artifact@v4
         with:

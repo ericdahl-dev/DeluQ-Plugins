@@ -22,6 +22,7 @@ struct Shown {
 	bool idle = false;    ///< changes nothing with the sound as it is
 	std::string why;      ///< for an idle one, in a word or two; empty if the value says it
 	bool automated = false;
+	bool operator==(Shown const&) const = default;
 };
 
 /// One of the places of a knob that is a map of models.

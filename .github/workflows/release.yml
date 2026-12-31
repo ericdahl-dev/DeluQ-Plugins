@@ -106,6 +106,7 @@ jobs:
         run: |
           cp -R plugins/deluq/presets out/Presets
           cp docs/install-mac.md LICENSE NOTICE.md out/
+          cp -R out/DeluQ.vst3/Contents/Resources/Licenses out/Licenses
           name=$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo "${GITHUB_SHA::8}")
           ditto -c -k out "deluq-plugins-mac-$name.zip"
           shasum -a 256 deluq-plugins-mac-*.zip | tee SHA256SUMS

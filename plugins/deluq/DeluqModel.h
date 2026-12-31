@@ -77,6 +77,9 @@ public:
 	[[nodiscard]] std::optional<Offer> offer() const;
 	[[nodiscard]] bool setsOwnIsAside() const;
 	[[nodiscard]] Asked const& asked() const { return asked_; }
+	[[nodiscard]] int mapPlace() const { return asked_.mapPlaceNow(knobs_); }
+	/// Which preset step() goes to.
+	[[nodiscard]] int neighbor(int by) const;
 	/// Another number whenever a sound was loaded or put aside.
 	[[nodiscard]] int changes() const;
 
