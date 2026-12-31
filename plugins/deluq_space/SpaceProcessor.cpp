@@ -71,7 +71,7 @@ double SpaceProcessor::getTailLengthSeconds() const {
 	auto const settings = parameters_.settings();
 	// HAZE's feedback can go round for ever: with dense grains it does at 35 % already. A reverb's largest rooms ring for a minute or more
 	bool const goesOn = settings.effect == Effect::haze ? settings.freeze || settings.haze.get(hosted::haze::Control::feedback) > 0
-	                                                    : settings.reverb.room > 0.75f;
+	                                                    : settings.reverb.room > 0.7f;
 	return goesOn ? std::numeric_limits<double>::infinity() : 12.0;
 }
 

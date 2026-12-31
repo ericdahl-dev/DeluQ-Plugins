@@ -567,7 +567,7 @@ TEST_CASE("DeluQ Space: it sounds no longer than it says", "[space]") {
 		SpaceProcessor plugin;
 		set(plugin, "Reverb Model", float(model));
 		set(plugin, "Reverb Damping", 0);
-		set(plugin, "Reverb Room", 0.75f);
+		set(plugin, "Reverb Room", 0.7f);
 		CHECK(plugin.getTailLengthSeconds() == 12);
 		CHECK(after12(plugin) < 0.0001f);
 		set(plugin, "Reverb Room", 1);
