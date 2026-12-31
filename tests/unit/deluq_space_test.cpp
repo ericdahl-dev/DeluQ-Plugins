@@ -16,7 +16,7 @@ using hosted::haze::Control;
 using hosted::haze::Mode;
 
 namespace {
-using Sound = std::vector<hazelib::FloatFrame>;
+using Heard = std::vector<hazelib::FloatFrame>;
 
 juce::RangedAudioParameter& parameter(juce::AudioProcessor& plugin, juce::String const& name) {
 	for (auto* const its : plugin.getParameters()) {
@@ -42,9 +42,9 @@ struct Head final : juce::AudioPlayHead {
 };
 
 /// What comes back, in blocks of these lengths in turn, prepared for the longest.
-Sound played(juce::AudioProcessor& plugin, Sound const& in, double rate = 44100, std::vector<int> const& blocks = {512}) {
+Heard played(juce::AudioProcessor& plugin, Heard const& in, double rate = 44100, std::vector<int> const& blocks = {512}) {
 	plugin.prepareToPlay(rate, *std::ranges::max_element(blocks));
-	Sound out(in.size());
+	Heard out(in.size());
 	juce::MidiBuffer midi;
 	size_t turn = 0;
 	for (size_t at = 0; at < in.size();) {
@@ -64,10 +64,10 @@ Sound played(juce::AudioProcessor& plugin, Sound const& in, double rate = 44100,
 }
 
 /// A second of noise that comes and goes, different left and right, then silence.
-Sound noise(float peak, size_t frames = 3 * 44100) {
+Heard noise(float peak, size_t frames = 3 * 44100) {
 	std::mt19937 random(7);
 	std::uniform_real_distribution<float> sample(-peak, peak);
-	Sound sound(frames);
+	Heard sound(frames);
 	for (size_t i = 0; i < std::min<size_t>(44100, frames); i++) {
 		float const swell = 0.5f + 0.5f * std::sin(float(i) * 0.0009f);
 		sound[i].l = sample(random) * swell;
@@ -75,14 +75,14 @@ Sound noise(float peak, size_t frames = 3 * 44100) {
 	}
 	return sound;
 }
-Sound times(Sound sound, float gain) {
+Heard times(Heard sound, float gain) {
 	for (auto& frame : sound) {
 		frame.l *= gain;
 		frame.r *= gain;
 	}
 	return sound;
 }
-double energy(Sound const& sound) {
+double energy(Heard const& sound) {
 	double sum = 0;
 	for (auto const& frame : sound) {
 		sum += double(frame.l) * frame.l + double(frame.r) * frame.r;
@@ -90,8 +90,8 @@ double energy(Sound const& sound) {
 	return sum;
 }
 /// How far what differs is under what was expected, dB. heard comes `late` frames later.
-double under(Sound const& heard, Sound const& expected, size_t late = 0) {
-	Sound differs(expected.size() - late), whole(expected.size() - late);
+double under(Heard const& heard, Heard const& expected, size_t late = 0) {
+	Heard differs(expected.size() - late), whole(expected.size() - late);
 	for (size_t i = 0; i < differs.size(); i++) {
 		whole[i] = expected[i];
 		differs[i] = {heard[i + late].l - expected[i].l, heard[i + late].r - expected[i].r};
@@ -223,7 +223,7 @@ TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[s
 
 			// The engine's, in renders of 64
 			auto const texture = std::make_unique<hosted::haze::Texture>();
-			Sound expected(in.size());
+			Heard expected(in.size());
 			for (size_t at = 0; at + 64 <= in.size(); at += 64) {
 				texture->set(hosted::haze::soundOf(settings, 44100 * 60 / head.bpm / 4, 0));
 				texture->freeze(freezes && at >= 512 * 64);
@@ -238,7 +238,7 @@ TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[s
 			set(plugin, one + "Pitch", 5);
 			set(plugin, one + "Reverb", 60);
 			set(plugin, one + "Return", 52);
-			Sound heard;
+			Heard heard;
 			plugin.prepareToPlay(44100, 64);
 			juce::MidiBuffer midi;
 			for (size_t at = 0; at + 64 <= in.size(); at += 64) {
@@ -277,7 +277,7 @@ TEST_CASE("DeluQ Space: an echo is in time with the host, later by what the plug
 			set(plugin, "Echo Feedback", 0);
 			set(plugin, "Echo Reverb", 0);
 			// A soft pulse a millisecond wide
-			Sound in(size_t(rate * 0.6));
+			Heard in(size_t(rate * 0.6));
 			double const sentAt = 0.1 * rate;
 			for (size_t i = 0; i < in.size(); i++) {
 				double const x = (double(i) - sentAt) / (0.0005 * rate);
@@ -301,15 +301,15 @@ TEST_CASE("DeluQ Space: the reverb is as loud and as long at every rate", "[spac
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const levels = [](double rate) {
 		SpaceProcessor plugin;
-		Sound in(size_t(rate * 2));
+		Heard in(size_t(rate * 2));
 		for (size_t i = 0; i < size_t(rate / 2); i++) {
 			double const t = double(i) / rate;
 			in[i].l = in[i].r = float(0.3 * std::sin(6.283185307 * 700 * t) * std::sin(6.283185307 * t)); // begins and ends at nothing
 		}
 		auto const heard = played(plugin, in, rate);
 		size_t const from = size_t(plugin.getLatencySamples()), middle = from + size_t(rate / 2);
-		Sound const during(heard.begin() + long(from), heard.begin() + long(middle));
-		Sound const after(heard.begin() + long(middle), heard.begin() + long(middle + size_t(rate)));
+		Heard const during(heard.begin() + long(from), heard.begin() + long(middle));
+		Heard const after(heard.begin() + long(middle), heard.begin() + long(middle + size_t(rate)));
 		return std::array{10 * std::log10(energy(during) / rate), 10 * std::log10(energy(after) / rate)};
 	};
 	auto const expected = levels(44100);
@@ -338,7 +338,7 @@ TEST_CASE("DeluQ Space: nothing of what is sent comes out as it was", "[space]")
 		SpaceProcessor plugin;
 		set(plugin, "Effect", float(effect));
 		set(plugin, "HAZE Mode", 1);
-		Sound in(44100);
+		Heard in(44100);
 		in[1000] = {0.9f, 0.9f};
 		auto const heard = played(plugin, in);
 		auto const at = size_t(1000 + plugin.getLatencySamples());
