@@ -4,6 +4,7 @@
 #include "DeluqEditor.h"
 #include "deluq_test_tools.h"
 #include "host_shim/memory_shim.h"
+#include "host_shim/xml_memory_io.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -16,7 +17,22 @@ using namespace deluq_test;
 using namespace deluq;
 using ButtonKind = FrameButton::Kind;
 
+namespace deluge::vst {
+struct DeluqTests {
+	/// The audio thread's own sound as a preset, while there is no audio thread.
+	static std::string playing(SynthProcessor& plugin) {
+		ScopedEngineContext const scope(*plugin.ctx_);
+		return MemoryXMLSerializer::serializeSoundPatch(*plugin.sound_, plugin.paramManager_, *plugin.ctx_);
+	}
+};
+} // namespace deluge::vst
+
 namespace {
+std::string soundIn(std::string const& state) {
+	std::string const end = "</sound>";
+	size_t const from = state.find("<sound"), to = state.find(end);
+	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + state.substr(from, to + end.size() - from) + "\n";
+}
 int fromEnvironment(char const* name, int otherwise) {
 	char const* const text = std::getenv(name);
 	return text != nullptr ? std::atoi(text) : otherwise;
@@ -284,27 +300,10 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 			CHECK(std::abs(again.getParameters()[i]->getValue() - plugin.getParameters()[i]->getValue()) < 0.0000001f); // a sound keeps 32 bits of it
 			CHECK(again.deluq().knobs[i].word().set() == plugin.deluq().knobs[i].word().set());
 		}
-		// The one that played goes on from where it was, and its slow movements stand elsewhere: so as loud as the other can be
-		auto const loudness = [](SynthProcessor& one) {
-			float least = 1000, most = -1000;
-			for (int i = 0; i < 6; i++) {
-				double sum = 0;
-				auto const heard = played(one, 48);
-				for (float const sample : heard) {
-					sum += double(sample) * sample;
-				}
-				float const db = float(10 * std::log10(sum / double(heard.size()) + 1e-10));
-				least = std::min(least, db);
-				most = std::max(most, db);
-			}
-			return std::pair(least, most);
-		};
-		auto const [itsLeast, itsMost] = loudness(plugin);
-		auto const [least, most] = loudness(again);
-		INFO(itsLeast << " to " << itsMost << " dB, opened again " << least << " to " << most);
-		CHECK(itsLeast < most + 2);
-		CHECK(least < itsMost + 2);
-		SynthProcessor third; // both from the same start: to the byte
+		// What the audio thread plays, value by value, is what was saved
+		CHECK(soundIn(last) == deluge::vst::DeluqTests::playing(plugin));
+		CHECK(soundIn(last) == deluge::vst::DeluqTests::playing(again));
+		SynthProcessor third; // and from the same start they sound the same
 		load(third, last);
 		load(plugin, last);
 		CHECK(played(plugin, 48) == played(third, 48));

@@ -166,6 +166,9 @@ public:
 	void setArpNotePattern(const std::array<int8_t, PATTERN_MAX_BUFFER_SIZE>& pattern);
 
 private:
+#if DELUQ_PLUGIN
+	friend struct DeluqTests; // DeluQ: compares the sound that plays with the one that is saved
+#endif
 	void handleAsyncUpdate() override;
 	void timerCallback() override;
 	void scheduleSyncPollOnMessageThread();
