@@ -39,6 +39,7 @@ struct DrawnText {
 	juce::Rectangle<float> box; ///< in the window
 	float room = 0;             ///< how wide it may be; 0: not said
 	float size = 0;
+	Type type = Type::Medium;
 	Colour color, on;
 };
 /// While one lives, each text drawn on this thread is noted.

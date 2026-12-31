@@ -357,6 +357,10 @@ TEST_CASE("DeluQ window: every text fits, can be read, and lies over no other", 
 		REQUIRE(all.size() > 8);
 		int const synth = shop.model.synth();
 		for (auto const& text : all) {
+			for (auto const letter : text.text) { // else it would be drawn with whatever font the computer has
+				INFO(what << ": '" << text.text << "', " << int(letter));
+				CHECK((letter == ' ' || font(text.type, 14).getTypefacePtr()->getNominalGlyphForCodepoint(letter).has_value()));
+			}
 			INFO(what << ": '" << text.text << "' is " << text.box.getWidth() << " wide, room " << text.room);
 			CHECK((text.room == 0 || text.box.getWidth() <= text.room + .1f));
 			CHECK(text.size >= 12);

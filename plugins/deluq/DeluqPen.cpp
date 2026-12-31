@@ -125,7 +125,7 @@ void Pen::text(float x, float y, juce::String const& text, Type type, float size
 	g.setColour(color);
 	glyphs.draw(g);
 	if (notes != nullptr && text.isNotEmpty()) {
-		notes->all.push_back({text, {left, y - size, width, size * 1.2f}, room, size, color, on});
+		notes->all.push_back({text, {left, y - size, width, size * 1.2f}, room, size, type, color, on});
 	}
 }
 
