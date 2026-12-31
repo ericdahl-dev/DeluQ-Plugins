@@ -10,10 +10,8 @@ file(GLOB deluq_FONTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/fonts/*.ttf
 juce_add_binary_data(DeluqFonts NAMESPACE deluq_fonts HEADER_NAME DeluqFonts.h SOURCES ${deluq_FONTS})
 set_target_properties(DeluqFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-set(DELUQ_VERSION 0.1.0)
-set(DELUQ_VERSION ${DELUQ_VERSION} PARENT_SCOPE)
 juce_add_plugin(DeluQ
-    VERSION ${DELUQ_VERSION}
+    VERSION ${PROJECT_VERSION}
     COMPANY_NAME "DeluQ"
     COMPANY_WEBSITE "https://github.com/ericdahl-dev/DeluQ-Plugins"
     BUNDLE_ID dev.ericdahl.deluq.plugin
@@ -49,7 +47,7 @@ target_include_directories(DeluQ PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOU
 
 target_compile_definitions(DeluQ PUBLIC
     DELUQ_PLUGIN=1
-    DELUQ_VERSION="${DELUQ_VERSION}"
+    DELUQ_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0

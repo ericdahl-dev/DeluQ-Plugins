@@ -25,6 +25,8 @@ jobs:
         run: scripts/shared-code.sh
       - name: The check sees what isn't
         run: tests/shared_code_test.sh
+      - name: Check the Mac zip rules on small archives
+        run: tests/check_mac_bundle_test.sh
 
   linux:
     runs-on: ubuntu-24.04
@@ -40,6 +42,8 @@ jobs:
       CCACHE_COMPILERCHECK: '%compiler% --version'
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Tools
         run: |
           sudo apt-get update
@@ -62,7 +66,7 @@ jobs:
           key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-linux-
       - name: Configure
-        run: cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON
+        run: cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON -DDELUQ_BUILD_NUMBER="$(git rev-list --count HEAD)"
       - name: Build
         run: cmake --build --preset linux-release
       # Also after a failure, so that the next try only compiles what changed
@@ -87,6 +91,11 @@ jobs:
       - name: Sounds through the plugin
         if: ${{ !cancelled() }}
         run: xvfb-run -a tests/sounds/check.sh build/linux-release
+      - name: Validate DeluQ with pluginval
+        timeout-minutes: 10
+        run: |
+          plugin=$(find "$PWD/build/linux-release/plugins/deluq" -type d -name DeluQ.vst3 -prune)
+          xvfb-run -a scripts/pluginval.sh "$plugin"
 
   mac:
     runs-on: macos-15
@@ -102,6 +111,8 @@ jobs:
       CCACHE_COMPILERCHECK: '%compiler% --version'
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Tools
         run: |
           xcodebuild -version
@@ -123,7 +134,7 @@ jobs:
           key: ccache-mac-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-mac-
       - name: Configure
-        run: cmake --preset macos-release
+        run: cmake --preset macos-release -DDELUQ_BUILD_NUMBER="$(git rev-list --count HEAD)"
       - name: Build
         run: cmake --build --preset macos-release
       # Also after a failure, so that the next try only compiles what changed
@@ -153,14 +164,15 @@ jobs:
           mkdir -p out
           find build/macos-release/plugins -name '*.vst3' -type d -prune -exec cp -R {} out/ \;
           for p in out/*.vst3; do
-            lipo -archs "$p"/Contents/MacOS/*
             codesign --force --deep --sign - "$p"
-            codesign --verify --deep --strict --verbose=2 "$p"
           done
           cp -R plugins/deluq/presets out/Presets
           cp docs/install-mac.md LICENSE NOTICE.md out/
           cp -R out/DeluQ.vst3/Contents/Resources/Licenses out/Licenses
           ditto -c -k out deluq-plugins-mac.zip
+      - name: Check the finished zip and run pluginval
+        timeout-minutes: 10
+        run: scripts/check-mac-bundle.sh deluq-plugins-mac.zip --pluginval
       - uses: actions/upload-artifact@v4
         with:
           name: deluq-plugins-mac
