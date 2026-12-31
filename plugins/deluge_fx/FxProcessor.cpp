@@ -17,13 +17,9 @@ namespace params = deluge::modulation::params;
 
 namespace {
 
-std::string serializeFxDoc(VstFxHost& fx, ParamManagerForTimeline& pm, EngineContext& ctx, Song& song,
+std::string serializeFxDoc(VstFxHost& fx, ParamManagerForTimeline& pm, EngineContext& ctx,
                            const FxParamBridge::FxRuntimeSettings& rt) {
-	struct CurrentSongGuard {
-		Song* prev;
-		~CurrentSongGuard() noexcept { currentSong = prev; }
-	} songGuard{currentSong};
-	currentSong = &song;
+	ScopedEngineContext scope(ctx);
 
 	MemoryXMLSerializer writer(8192);
 	writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -33,7 +29,7 @@ std::string serializeFxDoc(VstFxHost& fx, ParamManagerForTimeline& pm, EngineCon
 	writer.writeAttribute("outputTrimDb", juce::String(rt.outputTrimDb, 4).toRawUTF8());
 	writer.writeAttribute("dryWet", juce::String(rt.dryWet, 6).toRawUTF8());
 	writer.writeAttribute("masterBypass", rt.masterBypass ? 1 : 0);
-	if (rt.reverbReturn) {
+	if (rt.reverbReturn) { // DeluQ
 		writer.writeAttribute("reverbReturn", 1);
 	}
 	writer.writeAttribute("wavefold", juce::String(rt.wavefold, 6).toRawUTF8());
@@ -68,6 +64,14 @@ std::string serializeFxDoc(VstFxHost& fx, ParamManagerForTimeline& pm, EngineCon
 
 } // namespace
 
+ParsedFxPresetState::~ParsedFxPresetState() {
+	if (scratchCtx && fxHost) {
+		ScopedEngineContext scope(*scratchCtx);
+		fxHost->delay.discardBuffers();
+		fxHost.reset();
+	}
+}
+
 FxProcessor::FxProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
@@ -84,14 +88,10 @@ FxProcessor::FxProcessor()
 	ctx_->reverb.setHPF(0.0f);
 	ctx_->reverb.setLPF(1.0f);
 
-	song_ = std::make_unique<Song>(ctx_->song);
 	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		fx_ = std::make_unique<VstFxHost>();
 		initializeNeutralFxState();
-		currentSong = prevSong;
 	}
 
 	midiScratch_.reserve(BlockResampler::kMaxMidiEvents);
@@ -103,17 +103,11 @@ FxProcessor::FxProcessor()
 FxProcessor::~FxProcessor() {
 	cancelPendingUpdate();
 	stopTimer();
-	if (auto* pending = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel)) {
-		destroyFxSnapshot(std::unique_ptr<ParsedFxPresetState>(pending));
-	}
-	drainRetiredSnapshots();
+	presetHandoff_.clear();
 	if (ctx_ && fx_) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		fx_->delay.discardBuffers();
 		fx_.reset();
-		currentSong = prevSong;
 	}
 }
 
@@ -153,7 +147,7 @@ void FxProcessor::initializeNeutralFxState() {
 	stageActiveMask_.store(0u, std::memory_order_relaxed);
 	sidechainDuckGain_.store(1.0f, std::memory_order_relaxed);
 	compGrDb_.store(0.0f, std::memory_order_relaxed);
-	cachedFxXml_ = serializeFxDoc(*fx_, paramManager_, *ctx_, *song_, runtime_);
+	cachedFxXml_ = serializeFxDoc(*fx_, paramManager_, *ctx_, runtime_);
 }
 
 void FxProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
@@ -165,14 +159,11 @@ void FxProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 
 	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 		fx_->prepare();
 		ctx_->stutterer.prepare();
 		applyPendingPresetOnAudioThread();
-		currentSong = prevSong;
 	}
-	drainRetiredSnapshots();
+	presetHandoff_.reclaim();
 
 	isPrepared_.store(true, std::memory_order_release);
 }
@@ -182,17 +173,17 @@ void FxProcessor::releaseResources() {
 	isPrepared_.store(false, std::memory_order_release);
 	if (ctx_ && fx_) {
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
+		// Apply a waiting preset now, so nothing is ever pending while unprepared.
+		applyPendingPresetOnAudioThread();
 		fx_->delay.discardBuffers();
 		ctx_->stutterer.endStutter(&paramManager_);
 		fx_->compressor.reset();
-		currentSong = prevSong;
 	}
 	resampler_.reset();
+	wasTransportPlaying_ = false;
 	lastSidechainSyncStep_ = -1;
 	chunkPpqAccumulator_ = 0.0;
-	drainRetiredSnapshots();
+	presetHandoff_.reclaim();
 }
 
 bool FxProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -214,7 +205,9 @@ void FxProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
 
 	TransportSync::syncFromPlayHead(getPlayHead(), ctx_->transport);
 	hostBpm_.store(ctx_->transport.bpm, std::memory_order_relaxed);
-	chunkPpqAccumulator_ = ctx_->transport.ppqPosition;
+	if (TransportSync::resyncChunkPosition(ctx_->transport, chunkPpqAccumulator_, wasTransportPlaying_)) {
+		lastSidechainSyncStep_ = -1;
+	}
 
 	midiScratch_.clear();
 	for (const auto meta : midiMessages) {
@@ -250,8 +243,6 @@ void FxProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
 
 	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
 
 		applyPendingPresetOnAudioThread();
 		paramBridge_.applyDirtyParamsToEngine(*fx_, paramManager_, *ctx_, runtime_);
@@ -264,7 +255,6 @@ void FxProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
 		                std::memory_order_relaxed);
 		updateTailLengthEstimate();
 
-		currentSong = prevSong;
 	}
 
 	float outPeakL = 0.0f;
@@ -318,7 +308,7 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 		return;
 	}
 
-	if (runtime_.reverbReturn) {
+	if (runtime_.reverbReturn) { // DeluQ
 		// A track file is the engine's own level with four doublings; a send of 50 gives the reverb a sixteenth of left and right added.
 		for (std::size_t i = 0; i < n; ++i) {
 			ctx_->reverbMemory[i] = static_cast<int32_t>((static_cast<int64_t>(inAudio[i].l) + inAudio[i].r) >> 8);
@@ -529,7 +519,7 @@ void FxProcessor::processInternalChunk(std::span<const StereoSample> inAudio, st
 			                                revSendAmount, panParam >> 1, false);
 		}
 		if (reverbActive || (modFxActive && fx_->getActiveModFXType(&paramManager_) == ModFXType::GRAIN)) {
-			ctx_->reverb.setPanLevels(1 << 29, 1 << 29); // as the firmware's renderReverb() (it was twice that)
+			ctx_->reverb.setPanLevels(ONE_Q31 >> 1, ONE_Q31 >> 1);
 			ctx_->reverb.process(std::span<int32_t>(ctx_->reverbMemory.data(), n), wetSpan);
 		}
 	}
@@ -649,13 +639,13 @@ std::unique_ptr<ParsedFxPresetState> FxProcessor::parseFxXmlToSnapshot(std::stri
 		snap->runtime.outputTrimDb = static_cast<float>(root->getDoubleAttribute("outputTrimDb", 0.0));
 		snap->runtime.dryWet = static_cast<float>(root->getDoubleAttribute("dryWet", 1.0));
 		snap->runtime.masterBypass = root->getBoolAttribute("masterBypass", false);
-		snap->runtime.reverbReturn = root->getBoolAttribute("reverbReturn", false);
+		snap->runtime.reverbReturn = root->getBoolAttribute("reverbReturn", false); // DeluQ
 		snap->runtime.wavefold = static_cast<float>(root->getDoubleAttribute("wavefold", 0.0));
 		snap->runtime.compBypass = root->getBoolAttribute("compBypass", false);
 		snap->runtime.sidechainDuckAmount = static_cast<float>(root->getDoubleAttribute("sidechainDuck", 0.0));
 		snap->runtime.sidechainMidiDuckEnabled = root->getBoolAttribute("sidechainMidiTrig", false);
-		snap->runtime.sidechainSyncLevel = root->getIntAttribute("sidechainSyncLevel", 0);
-		snap->runtime.sidechainSyncType = root->getIntAttribute("sidechainSyncType", 0);
+		snap->runtime.sidechainSyncLevel = std::clamp(root->getIntAttribute("sidechainSyncLevel", 0), 0, MAX_SYNC_LEVEL);
+		snap->runtime.sidechainSyncType = std::clamp(root->getIntAttribute("sidechainSyncType", 0), 0, 2);
 
 		if (auto* revEl = root->getChildByName("reverb")) {
 			snap->reverbModel = revEl->getIntAttribute("model", 1);
@@ -680,29 +670,23 @@ std::unique_ptr<ParsedFxPresetState> FxProcessor::parseFxXmlToSnapshot(std::stri
 
 	const std::string geXml = geEl->toString().toStdString();
 	snap->scratchCtx = std::make_unique<EngineContext>();
-	snap->scratchSong = std::make_unique<Song>(snap->scratchCtx->song);
 	{
 		ScopedEngineContext scope(*snap->scratchCtx);
-		Song* prevSong = currentSong;
-		currentSong = snap->scratchSong.get();
 		snap->fxHost = std::make_unique<VstFxHost>();
 		if (snap->paramManager.setupUnpatched() != Error::NONE) {
-			currentSong = prevSong;
 			return nullptr;
 		}
 		GlobalEffectable::initParams(&snap->paramManager);
 
 		MemoryXMLDeserializer reader(geXml);
 		if (reader.openRootTag("globalEffectable", "song", true) != Error::NONE) {
-			currentSong = prevSong;
 			return nullptr;
 		}
 		char const* tagName = nullptr;
 		while (*(tagName = reader.readNextTagOrAttributeName())) {
 			Error err = snap->fxHost->readTagFromFile(reader, tagName, &snap->paramManager, 0, nullptr,
-			                                          snap->scratchSong.get());
+			                                          &snap->scratchCtx->firmwareSong());
 			if (err != Error::NONE && err != Error::RESULT_TAG_UNUSED) {
-				currentSong = prevSong;
 				return nullptr;
 			}
 			if (err == Error::RESULT_TAG_UNUSED) {
@@ -717,9 +701,7 @@ std::unique_ptr<ParsedFxPresetState> FxProcessor::parseFxXmlToSnapshot(std::stri
 		snap->scratchCtx->reverb.setWidth(snap->reverbWidth);
 		snap->scratchCtx->reverb.setHPF(snap->reverbHpf);
 		snap->scratchCtx->reverb.setLPF(snap->reverbLpf);
-		snap->serializedXml = serializeFxDoc(*snap->fxHost, snap->paramManager, *snap->scratchCtx,
-		                                     *snap->scratchSong, snap->runtime);
-		currentSong = prevSong;
+		snap->serializedXml = serializeFxDoc(*snap->fxHost, snap->paramManager, *snap->scratchCtx, snap->runtime);
 	}
 
 	return snap;
@@ -767,40 +749,7 @@ void FxProcessor::applySnapshotToLiveEngine(ParsedFxPresetState& snap) {
 }
 
 void FxProcessor::applyPendingPresetOnAudioThread() {
-	ParsedFxPresetState* snap = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-	if (snap != nullptr) {
-		applySnapshotToLiveEngine(*snap);
-		// Push onto lock-free intrusive retired list (zero allocs, zero locks, unbounded).
-		ParsedFxPresetState* oldHead = retiredHead_.load(std::memory_order_relaxed);
-		do {
-			snap->nextRetired = oldHead;
-		} while (!retiredHead_.compare_exchange_weak(oldHead, snap, std::memory_order_release,
-		                                             std::memory_order_relaxed));
-	}
-}
-
-void FxProcessor::destroyFxSnapshot(std::unique_ptr<ParsedFxPresetState> ptr) {
-	if (!ptr) {
-		return;
-	}
-	if (ptr->scratchCtx && ptr->fxHost) {
-		ScopedEngineContext scope(*ptr->scratchCtx);
-		Song* prevSong = currentSong;
-		currentSong = ptr->scratchSong.get();
-		ptr->fxHost->delay.discardBuffers();
-		ptr->fxHost.reset();
-		currentSong = prevSong;
-	}
-}
-
-void FxProcessor::drainRetiredSnapshots() {
-	ParsedFxPresetState* list = retiredHead_.exchange(nullptr, std::memory_order_acquire);
-	while (list != nullptr) {
-		ParsedFxPresetState* next = list->nextRetired;
-		list->nextRetired = nullptr;
-		destroyFxSnapshot(std::unique_ptr<ParsedFxPresetState>(list));
-		list = next;
-	}
+	presetHandoff_.applyPending([this](ParsedFxPresetState& snap) { applySnapshotToLiveEngine(snap); });
 }
 
 void FxProcessor::handleAsyncUpdate() {
@@ -811,15 +760,15 @@ void FxProcessor::handleAsyncUpdate() {
 }
 
 void FxProcessor::timerCallback() {
-	drainRetiredSnapshots();
-	if (pendingPreset_.load(std::memory_order_acquire) != nullptr) {
+	presetHandoff_.reclaim();
+	if (presetHandoff_.hasPending()) {
 		return;
 	}
 	if (paramBridge_.isSyncingFromPreset()) {
 		paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
 	}
-	if (!paramBridge_.isSyncingFromPreset() && pendingPreset_.load(std::memory_order_acquire) == nullptr
-	    && retiredHead_.load(std::memory_order_acquire) == nullptr) {
+	if (!paramBridge_.isSyncingFromPreset() && !presetHandoff_.hasPending()
+	    && !presetHandoff_.hasRetired()) {
 		stopTimer();
 	}
 }
@@ -840,23 +789,17 @@ void FxProcessor::scheduleSyncPollOnMessageThread() {
 
 void FxProcessor::flushPendingPresetForTesting() {
 	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
-	ParsedFxPresetState* snap = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-	if (snap != nullptr) {
-		std::unique_ptr<ParsedFxPresetState> pPtr(snap);
+	{
 		ScopedEngineContext scope(*ctx_);
-		Song* prevSong = currentSong;
-		currentSong = song_.get();
-		applySnapshotToLiveEngine(*pPtr);
-		currentSong = prevSong;
-		destroyFxSnapshot(std::move(pPtr));
+		applyPendingPresetOnAudioThread();
 	}
-	drainRetiredSnapshots();
+	presetHandoff_.reclaim();
 	paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
 }
 
 Error FxProcessor::loadDelugeFxXmlPreset(std::string_view xml) {
 	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
-	drainRetiredSnapshots();
+	presetHandoff_.reclaim();
 	auto snap = parseFxXmlToSnapshot(xml);
 	if (!snap) {
 		return Error::FILE_CORRUPTED;
@@ -865,36 +808,26 @@ Error FxProcessor::loadDelugeFxXmlPreset(std::string_view xml) {
 		std::lock_guard<std::mutex> lock(stateCacheMutex_);
 		cachedFxXml_ = snap->serializedXml;
 	}
-	ParsedFxPresetState* prev = pendingPreset_.exchange(snap.release(), std::memory_order_acq_rel);
-	destroyFxSnapshot(std::unique_ptr<ParsedFxPresetState>(prev));
-
-	if (!isPrepared_.load(std::memory_order_acquire)) {
-		ParsedFxPresetState* unconsumed = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-		if (unconsumed != nullptr) {
-			std::unique_ptr<ParsedFxPresetState> pPtr(unconsumed);
-			ScopedEngineContext scope(*ctx_);
-			Song* prevSong = currentSong;
-			currentSong = song_.get();
-			applySnapshotToLiveEngine(*pPtr);
-			currentSong = prevSong;
-			destroyFxSnapshot(std::move(pPtr));
-		}
-		paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
-	}
-	else {
+	presetHandoff_.publish(std::move(snap));
+	if (isPrepared_.load(std::memory_order_acquire)) {
 		scheduleSyncPollOnMessageThread();
+		return Error::NONE;
 	}
+	// No audio thread is running, so apply it here.
+	{
+		ScopedEngineContext scope(*ctx_);
+		applyPendingPresetOnAudioThread();
+	}
+	presetHandoff_.reclaim();
+	paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
 	return Error::NONE;
 }
 
 void FxProcessor::resetToNeutral() {
 	auto tmpCtx = std::make_unique<EngineContext>();
-	auto tmpSong = std::make_unique<Song>(tmpCtx->song);
 	std::string neutralXml;
 	{
 		ScopedEngineContext scope(*tmpCtx);
-		Song* prevSong = currentSong;
-		currentSong = tmpSong.get();
 		auto tmpFx = std::make_unique<VstFxHost>();
 		ParamManagerForTimeline tmpPm;
 		tmpPm.setupUnpatched();
@@ -922,8 +855,7 @@ void FxProcessor::resetToNeutral() {
 		tmpCtx->reverb.setHPF(0.0f);
 		tmpCtx->reverb.setLPF(1.0f);
 		FxParamBridge::FxRuntimeSettings rt{};
-		neutralXml = serializeFxDoc(*tmpFx, tmpPm, *tmpCtx, *tmpSong, rt);
-		currentSong = prevSong;
+		neutralXml = serializeFxDoc(*tmpFx, tmpPm, *tmpCtx, rt);
 	}
 	(void)loadDelugeFxXmlPreset(neutralXml);
 }
@@ -934,7 +866,7 @@ std::string FxProcessor::exportDelugeFxXmlPreset() {
 		std::lock_guard<std::mutex> lock(stateCacheMutex_);
 		baseXml = cachedFxXml_;
 	}
-	if (pendingPreset_.load(std::memory_order_acquire) != nullptr || paramBridge_.isSyncingFromPreset()) {
+	if (presetHandoff_.hasPending() || paramBridge_.isSyncingFromPreset()) {
 		return baseXml;
 	}
 	auto snap = parseFxXmlToSnapshot(baseXml);
@@ -942,8 +874,6 @@ std::string FxProcessor::exportDelugeFxXmlPreset() {
 		return baseXml;
 	}
 	ScopedEngineContext scope(*snap->scratchCtx);
-	Song* prevSong = currentSong;
-	currentSong = snap->scratchSong.get();
 
 	FxParamBridge tmpBridge;
 	tmpBridge.bind(apvts_);
@@ -951,29 +881,14 @@ std::string FxProcessor::exportDelugeFxXmlPreset() {
 	tmpBridge.markSyncedForExport();
 	tmpBridge.applyDirtyParamsToEngine(*snap->fxHost, snap->paramManager, *snap->scratchCtx, snap->runtime);
 
-	std::string out = serializeFxDoc(*snap->fxHost, snap->paramManager, *snap->scratchCtx, *snap->scratchSong,
+	std::string out = serializeFxDoc(*snap->fxHost, snap->paramManager, *snap->scratchCtx,
 	                                 snap->runtime);
-	currentSong = prevSong;
 	return out;
 }
 
 void FxProcessor::getStateInformation(juce::MemoryBlock& destData) {
 	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
-	drainRetiredSnapshots();
-	if (pendingPreset_.load(std::memory_order_acquire) != nullptr
-	    && !isPrepared_.load(std::memory_order_acquire)) {
-		ParsedFxPresetState* snap = pendingPreset_.exchange(nullptr, std::memory_order_acq_rel);
-		if (snap != nullptr) {
-			std::unique_ptr<ParsedFxPresetState> pPtr(snap);
-			ScopedEngineContext scope(*ctx_);
-			Song* prevSong = currentSong;
-			currentSong = song_.get();
-			applySnapshotToLiveEngine(*pPtr);
-			currentSong = prevSong;
-			destroyFxSnapshot(std::move(pPtr));
-		}
-		paramBridge_.syncSnapshotToApvtsOnMessageThread(apvts_);
-	}
+	presetHandoff_.reclaim();
 
 	const std::string xml = exportDelugeFxXmlPreset();
 	destData.replaceAll(xml.data(), xml.size());

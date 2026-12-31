@@ -3,12 +3,16 @@
 #include "DeluqPresetList.h"
 #include "plugins/deluge_synth/SynthProcessor.h"
 #include <algorithm>
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -119,6 +123,111 @@ TEST_CASE("DeluQ: a saved set has its sound, and the preset's name", "[deluq]") 
 		CHECK(again.getPatchName() == name);
 		CHECK(again.getLastErrorText().empty());
 		CHECK(played(again, 48) == played(direct, 48));
+	}
+}
+
+// What saved sets need of every later DeluQ. The files were written by DeluQ as it was at 0fd247d (December 30, 2026), with
+// DELUQ_WRITE_FIXTURES set: don't write them again to make a test pass, or those sets are what breaks.
+TEST_CASE("DeluQ: its parameters keep their numbers, names and ranges", "[deluq][saved]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	SynthProcessor plugin;
+	std::vector<std::string> now;
+	for (auto* const parameter : plugin.getParameters()) {
+		auto* const ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter);
+		REQUIRE(ranged != nullptr);
+		auto const& range = ranged->getNormalisableRange();
+		juce::String line;
+		line << parameter->getParameterIndex() << " " << ranged->getParameterID();
+		for (float const value : {range.start, range.end, range.interval, range.skew, ranged->getDefaultValue()}) {
+			line << " " << juce::String(value, 5);
+		}
+		now.push_back(line.toStdString());
+	}
+	std::string const path = std::string(DELUGE_VST_FIXTURES_DIR) + "/deluq_parameters.txt";
+	if (std::getenv("DELUQ_WRITE_FIXTURES") != nullptr) {
+		std::ofstream out(path, std::ios::binary);
+		for (auto const& line : now) {
+			out << line << "\n";
+		}
+	}
+	std::ifstream in(path);
+	std::vector<std::string> kept;
+	for (std::string line; std::getline(in, line);) {
+		kept.push_back(line);
+	}
+	REQUIRE(kept.size() > 100);
+	REQUIRE(now.size() >= kept.size()); // new ones go to the end
+	for (size_t i = 0; i < kept.size(); i++) {
+		CHECK(now[i] == kept[i]);
+	}
+}
+
+TEST_CASE("DeluQ: a set saved by an earlier DeluQ has its sound, and is saved again as it was", "[deluq][saved]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	bool const write = std::getenv("DELUQ_WRITE_FIXTURES") != nullptr;
+	std::string const dir = std::string(DELUGE_VST_FIXTURES_DIR) + "/";
+	std::map<std::string, std::string> sounds;
+	{
+		std::istringstream in(fixture("deluq_saved_sounds.txt"));
+		for (std::string file, sum; in >> file >> sum;) {
+			sounds[file] = sum;
+		}
+	}
+	std::ofstream written;
+	if (write) {
+		written.open(dir + "deluq_saved_sounds.txt", std::ios::binary);
+	}
+	for (auto const& [file, name] : std::map<std::string, std::string>{{"deluq_saved_fm18p.xml", "T17 SOUNDTRACK"},
+	                                                                   {"deluq_saved_303.xml", "A02 ACID"},
+	                                                                   {"deluq_saved_mini.xml", "A01 FAT BASS"},
+	                                                                   {"deluq_saved_drum.xml", "D02 SNARE"},
+	                                                                   {"deluq_saved_rxl.xml", "R01 KICK"},
+	                                                                   {"deluq_saved_m24.xml", "M10 SOFT KEYS"}}) {
+		INFO(file);
+		auto const& preset = *std::ranges::find(deluq::presets(), name, &deluq::Preset::name);
+		if (write) { // the preset with a filter and a delay of the Deluge's set by hand
+			SynthProcessor plugin;
+			REQUIRE(plugin.loadDelugeXmlPreset(preset.xml, preset.name) == Error::NONE);
+			for (auto const& [id, to] : std::map<char const*, float>{{"lpf_freq", 0.6f}, {"delay_feedback", 0.4f}}) {
+				REQUIRE(plugin.getApvts().getParameter(id) != nullptr);
+				plugin.getApvts().getParameter(id)->setValueNotifyingHost(to);
+			}
+			(void)played(plugin);
+			juce::MemoryBlock saved;
+			plugin.getStateInformation(saved);
+			std::ofstream(dir + file, std::ios::binary).write(static_cast<char const*>(saved.getData()), std::streamsize(saved.getSize()));
+		}
+		std::string const set = fixture(file.c_str());
+		REQUIRE(!set.empty());
+		SynthProcessor plugin;
+		plugin.setStateInformation(set.data(), int(set.size()));
+		CHECK(plugin.getPatchName() == name);
+		CHECK(plugin.getLastErrorText().empty());
+		juce::MemoryBlock again;
+		plugin.getStateInformation(again);
+		// The output's trim of 0 dB comes back from the host's 0 to 1 as 0.0000007 on 64-bit ARM; all else is the same text
+		std::string resaved(static_cast<char const*>(again.getData()), again.getSize());
+		std::string const trim = "outputTrimDb=\"";
+		size_t const from = resaved.find(trim) + trim.size();
+		REQUIRE(from < resaved.size());
+		size_t const length = resaved.find('"', from) - from;
+		CHECK(std::abs(std::stod(resaved.substr(from, length))) < 0.00001);
+		resaved.replace(from, length, "0");
+		CHECK(resaved == set);
+		uint64_t sum = 14695981039346656037ull; // FNV-1a over the samples, which are the same on every machine at 44.1 kHz
+		auto const heard = played(plugin, 48);
+		for (float const sample : heard) {
+			sum = (sum ^ std::bit_cast<uint32_t>(sample + 0.0f)) * 1099511628211ull;
+		}
+		SynthProcessor plain;
+		REQUIRE(plain.loadDelugeXmlPreset(preset.xml, preset.name) == Error::NONE);
+		CHECK(played(plain, 48) != heard);
+		if (write) {
+			written << file << " " << sum << "\n";
+		}
+		else {
+			CHECK(std::to_string(sum) == sounds[file]);
+		}
 	}
 }
 

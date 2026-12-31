@@ -9,13 +9,14 @@ DAW. Names, parameters and saved state will change.
 
 ## What is here
 
-- A fork of [deluge-vst](https://github.com/wargoth/deluge-vst) by Valentin Mayamsin, from its commit `1f3504f4`, with its
-  history. It holds the engine of the Deluge firmware 1.3 in a [JUCE](https://juce.com) plugin. Its own readme is in
+- A fork of [deluge-vst](https://github.com/wargoth/deluge-vst) by wargoth, from its commit `1f3504f4`, with its history. It holds
+  the engine of the Deluge firmware 1.3 in a [JUCE](https://juce.com) plugin. Its own readme is in
   [docs/deluge-vst-readme.md](docs/deluge-vst-readme.md), with how to build and test.
+- The corrections of [Skeyelab/deluge-vst](https://github.com/Skeyelab/deluge-vst), where the code that both repos use is kept: notes
+  start on their own sample, a synced arpeggiator steps on the beat, the reverb returns at the firmware's level, and more. How
+  they are taken over is in [docs/SHARED-CODE.md](docs/SHARED-CODE.md).
 - **DeluQ**, the plugin (`plugins/deluq`): DeluQ's six synths, FM1-8P, 303, MINI, DRUM, RXL and M24, with their presets. One synth
   at a time in each. The synths themselves are in `engine/hosted`.
-- Corrections: notes start on their own sample, a synced arpeggiator steps on the beat, and the reverb returns at the
-  firmware's level.
 
 ## What is planned
 
@@ -36,6 +37,9 @@ ctest --preset linux-release --output-on-failure
 
 `tests/sounds/check.sh build/linux-release` plays presets through the built plugin and compares every sample with what is
 expected on all machines (on Linux under `xvfb-run -a`).
+
+After a change that must not be heard, `tests/sounds/compare.sh` compares two builds over every preset, at four sample rates.
+With `-DDELUQ_BUILD_ORIGINALS=ON` the first command makes deluge-vst's own two plugins as well.
 
 ## License
 

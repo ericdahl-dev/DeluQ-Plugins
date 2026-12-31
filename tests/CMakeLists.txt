@@ -41,6 +41,7 @@ add_executable(deluge_core_ws3_tests
     rt_safety/rt_global_new_trap.cpp
     rt_safety/rt_no_alloc_test.cpp
     rt_safety/sample_rate_and_block_size_test.cpp
+    unit/preset_handoff_test.cpp
     unit/transport_sync_test.cpp
 )
 
@@ -55,6 +56,7 @@ add_executable(deluge_synth_ws4_tests
     rt_safety/rt_global_new_trap.cpp
     unit/patch_cable_bridge_test.cpp
     unit/synth_golden_and_state_test.cpp
+    unit/synth_timing_test.cpp
     unit/synth_editor_smoke_test.cpp
     ../plugins/deluge_synth/SynthProcessor.cpp
     ../plugins/deluge_synth/ModMatrixPanel.cpp
@@ -150,18 +152,6 @@ target_link_libraries(deluge_ui_widgets_tests
         deluge_build_options
 )
 
-# DeluQ's plugin: the same sources with DELUQ_PLUGIN (../plugins/deluq)
-add_executable(deluq_plugin_tests
-    unit/deluq_plugin_test.cpp
-    ../plugins/deluq/DeluqEditor.cpp
-    ../plugins/deluq/DeluqPresetList.cpp
-    ../plugins/deluge_synth/SynthProcessor.cpp
-)
-target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 JucePlugin_Name="DeluQ"
-    DELUGE_VST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-target_include_directories(deluq_plugin_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq)
-target_link_libraries(deluq_plugin_tests PRIVATE DeluqPresets deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
-
 add_subdirectory(vst3_smoke_host)
 
 if(DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -219,21 +209,21 @@ else()
     catch_discover_tests(deluge_fx_ws5_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
     catch_discover_tests(deluge_core_ws6_embedded_audio_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
     catch_discover_tests(deluge_ui_widgets_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
-    catch_discover_tests(deluq_plugin_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
 endif()
 
-# The plugin trial's offline host of the engine (trial_render/trial_render.cpp)
-add_executable(trial_render trial_render/trial_render.cpp rt_safety/rt_global_new_trap.cpp)
-target_link_libraries(trial_render PRIVATE deluge_core deluge_build_options)
+# The plugin IDs that DAW projects refer to, read from the built VST3 bundles
+foreach(_plugin_id "DelugeSynth=ABCDEF019182FAEB446C7567446C7379" "DelugeFX=ABCDEF019182FAEB446C7567446C6678")
+    string(REPLACE "=" ";" _plugin_id "${_plugin_id}")
+    list(GET _plugin_id 0 _plugin)
+    if(NOT TARGET ${_plugin}_VST3) # DeluQ builds these two only with DELUQ_BUILD_ORIGINALS
+        continue()
+    endif()
+    list(GET _plugin_id 1 _cid)
+    get_target_property(_bundle ${_plugin}_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+    add_test(NAME "PluginId: ${_plugin} keeps its VST3 class ID"
+        COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_bundle}" "-DEXPECTED_CID=${_cid}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
+    )
+endforeach()
 
-# The plugin trial's host of the built VST3 (trial_host/trial_host.cpp)
-add_executable(trial_host trial_host/trial_host.cpp)
-target_compile_definitions(trial_host PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
-target_link_libraries(trial_host PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags deluge_build_options)
-target_compile_features(trial_host PRIVATE cxx_std_23)
-
-# FM1-8P's no-sound gate in this build
-add_executable(trial_gate trial_gate/trial_gate.cpp)
-target_include_directories(trial_gate PRIVATE ${CMAKE_SOURCE_DIR}/engine/hosted/fm1-8p/engine)
-target_link_libraries(trial_gate PRIVATE deluge_core deluge_build_options)
+include(deluq.cmake) # DeluQ's own tests

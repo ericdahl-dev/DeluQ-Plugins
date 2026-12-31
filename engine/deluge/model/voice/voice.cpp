@@ -590,14 +590,8 @@ void Voice::noteOff(ModelStackWithSoundFlags* modelStack, bool allowReleaseStage
 
 		// Or, do the release-stage
 		else {
-			envelopes[0].noteOff(0, &sound, paramManager);
-
-			// Only start releasing envelope 2 if release wasn't at max value.
-			// (This must read the Voice's local-param array: LOCAL_ENV_1_RELEASE is a local
-			// param, and Sound::paramFinalValues holds only the 10 global params — indexing
-			// it with 42 read out of bounds into unrelated Sound members.)
-			if (paramFinalValues[params::LOCAL_ENV_1_RELEASE] >= 9) {
-				envelopes[1].noteOff(1, &sound, paramManager);
+			for (int32_t e = 0; e < kNumEnvelopes; e++) {
+				envelopes[e].noteOff(e, &sound, paramManager);
 			}
 		}
 	}
@@ -721,9 +715,7 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
 	// avoids the cpu spike at note on
 	if (justCreated == false) {
 		justCreated = true;
-		if (!soundsAtOnce) { // DeluQ patch 0018
-			return true;
-		}
+		return true;
 	}
 	GeneralMemoryAllocator::get().checkStack("Voice::render");
 

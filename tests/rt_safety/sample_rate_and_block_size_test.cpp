@@ -48,7 +48,6 @@ struct SineTestRunner {
 
 struct SoundRenderRunner {
 	deluge::vst::EngineContext* ctx{nullptr};
-	Song* song{nullptr};
 	deluge::vst::VstSound* sound{nullptr};
 	ParamManagerForTimeline* pm{nullptr};
 
@@ -56,9 +55,9 @@ struct SoundRenderRunner {
 	                     std::span<const deluge::vst::BlockResampler::TimedMidiEvent> events) {
 		auto* self = static_cast<SoundRenderRunner*>(userData);
 		deluge::vst::ScopedEngineContext scope(*self->ctx);
-		currentSong = self->song;
 		deluge::vst::ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), self->song, self->sound, nullptr,
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &self->ctx->firmwareSong(),
+		                                                          self->sound, nullptr,
 		                                                          self->pm);
 
 		constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
@@ -181,9 +180,7 @@ TEST_CASE("SampleRateAndBlockSizeTest: 44.1kHz bit-identical chunk invariance ac
 
 	auto runSynthAt44100 = [&](const std::vector<int>& chunkPlan) {
 		auto ctx = std::make_unique<deluge::vst::EngineContext>();
-		Song song(ctx->song);
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 
 		auto sound = std::make_unique<deluge::vst::VstSound>();
 		ParamManagerForTimeline pm;
@@ -194,7 +191,8 @@ TEST_CASE("SampleRateAndBlockSizeTest: 44.1kHz bit-identical chunk invariance ac
 
 		REQUIRE(pm.ensureExpressionParamSetExists());
 		deluge::vst::ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(), sound.get(),
+		                                                          nullptr, &pm);
 		pm.getPatchCableSet()->setupPatching(
 		    ms->addParamCollectionAndId(pm.getPatchCableSet(), pm.getPatchCableSetSummary(), 0));
 		sound->patcher.performInitialPatching(*sound, pm);
@@ -204,7 +202,7 @@ TEST_CASE("SampleRateAndBlockSizeTest: 44.1kHz bit-identical chunk invariance ac
 		resampler.prepare(deluge::vst::BlockResampler::Mode::SynthOutputOnly, 44100.0, 2048);
 		REQUIRE(resampler.getLatencySamples() == 64);
 
-		SoundRenderRunner runner{ctx.get(), &song, sound.get(), &pm};
+		SoundRenderRunner runner{ctx.get(), sound.get(), &pm};
 		std::vector<float> outL(kTotalSamples, 0.0f);
 		std::vector<float> outR(kTotalSamples, 0.0f);
 
@@ -228,7 +226,6 @@ TEST_CASE("SampleRateAndBlockSizeTest: 44.1kHz bit-identical chunk invariance ac
 		}
 		sound->killAllVoices();
 		sound.reset();
-		currentSong = nullptr;
 		return outL;
 	};
 

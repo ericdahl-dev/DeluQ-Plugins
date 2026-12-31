@@ -6,6 +6,7 @@
 #include "dsp/dx/math_lut.h"
 #include "dsp/dx/pitchenv.h"
 #include "gui/l10n/l10n.h"
+#include "host_shim/model/song/song.h"
 #include "model/voice/voice.h"
 #include "model/voice/voice_sample.h"
 #include "modulation/params/param_manager.h"
@@ -125,7 +126,7 @@ template FixedObjectPool<Voice>::pointer_type FixedObjectPool<Voice>::acquire<So
 template gsl::owner<DxVoice*> FixedObjectPool<DxVoice>::acquireRaw<>();
 template gsl::owner<VoiceSample*> FixedObjectPool<VoiceSample>::acquireRaw<>();
 
-EngineContext::EngineContext() {
+EngineContext::EngineContext() : firmwareSong_(std::make_unique<Song>(song)) {
 	initImmutableTablesOnce();
 	engineModern.neon = false;
 	sounds.reserve(16);
@@ -176,12 +177,15 @@ int32_t nextActiveCong() noexcept {
 	return getActiveContext().nextCong();
 }
 
-ScopedEngineContext::ScopedEngineContext(EngineContext& ctx) noexcept : prev_(g_activeContext) {
+ScopedEngineContext::ScopedEngineContext(EngineContext& ctx) noexcept
+    : prevContext_(g_activeContext), prevSong_(currentSong) {
 	g_activeContext = &ctx;
+	currentSong = &ctx.firmwareSong();
 }
 
 ScopedEngineContext::~ScopedEngineContext() noexcept {
-	g_activeContext = prev_;
+	currentSong = prevSong_;
+	g_activeContext = prevContext_;
 }
 
 void SongContext::backUpParamManager(void* /*modControllable*/, void* /*clip*/, void* paramManager,

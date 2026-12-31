@@ -33,10 +33,9 @@ std::string readFixture(const char* name) {
 	return ss.str();
 }
 
-std::vector<int32_t> renderNoteSequence(deluge::vst::EngineContext& ctx, Song& song, deluge::vst::VstSound& sound,
+std::vector<int32_t> renderNoteSequence(deluge::vst::EngineContext& ctx, deluge::vst::VstSound& sound,
                                         ParamManagerForTimeline& pm) {
 	deluge::vst::ScopedEngineContext scope(ctx);
-	currentSong = &song;
 
 	constexpr int kBlockSize = 64;
 	constexpr int kNumBlocks = 8;
@@ -44,7 +43,8 @@ std::vector<int32_t> renderNoteSequence(deluge::vst::EngineContext& ctx, Song& s
 	out.reserve(static_cast<std::size_t>(kBlockSize * kNumBlocks * 2));
 
 	deluge::vst::ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx.firmwareSong(), &sound, nullptr,
+	                                                          &pm);
 
 	constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 	sound.noteOn(ms, 60, zeroMpe.data(), 0, 0, 0, 100, 16);
@@ -66,9 +66,6 @@ std::vector<int32_t> renderNoteSequence(deluge::vst::EngineContext& ctx, Song& s
 		}
 	}
 	sound.killAllVoices();
-	if (currentSong == &song) {
-		currentSong = nullptr;
-	}
 	return out;
 }
 
@@ -121,15 +118,13 @@ TEST_CASE("XmlMemoryIoTest: >64KB XML round-trip and concurrent 4-thread parsing
 	std::vector<int32_t> baseline;
 	{
 		auto ctx = std::make_unique<deluge::vst::EngineContext>();
-		Song song(ctx->song);
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 		auto sound = std::make_unique<deluge::vst::VstSound>();
 		ParamManagerForTimeline pm;
-		auto res = deluge::vst::loadSoundPatchFromXml(largeXml, *ctx, song, *sound, pm);
+		auto res = deluge::vst::loadSoundPatchFromXml(largeXml, *ctx, *sound, pm);
 		REQUIRE(res.error == Error::NONE);
 		REQUIRE(res.firmwareVersion == FirmwareVersion::community({1, 3, 0}));
-		baseline = renderNoteSequence(*ctx, song, *sound, pm);
+		baseline = renderNoteSequence(*ctx, *sound, pm);
 		REQUIRE(hasNonZeroAudio(baseline));
 		sound.reset();
 	}
@@ -144,20 +139,15 @@ TEST_CASE("XmlMemoryIoTest: >64KB XML round-trip and concurrent 4-thread parsing
 	for (int t = 0; t < kThreads; ++t) {
 		threads.emplace_back([&, t]() {
 			auto ctx = std::make_unique<deluge::vst::EngineContext>();
-			Song song(ctx->song);
 			deluge::vst::ScopedEngineContext scope(*ctx);
-			currentSong = &song;
 			auto sound = std::make_unique<deluge::vst::VstSound>();
 			ParamManagerForTimeline pm;
-			auto res = deluge::vst::loadSoundPatchFromXml(largeXml, *ctx, song, *sound, pm);
+			auto res = deluge::vst::loadSoundPatchFromXml(largeXml, *ctx, *sound, pm);
 			threadErrors[t] = res.error;
 			if (res.error == Error::NONE) {
-				threadOutputs[t] = renderNoteSequence(*ctx, song, *sound, pm);
+				threadOutputs[t] = renderNoteSequence(*ctx, *sound, pm);
 			}
 			sound.reset();
-			if (currentSong == &song) {
-				currentSong = nullptr;
-			}
 		});
 	}
 
@@ -174,36 +164,34 @@ TEST_CASE("XmlMemoryIoTest: >64KB XML round-trip and concurrent 4-thread parsing
 TEST_CASE("XmlMemoryIoTest: malformed and truncated XML rejected cleanly", "[ws2][xml][negative]") {
 	const std::string malformed = readFixture("malformed_truncated.xml");
 	auto ctx = std::make_unique<deluge::vst::EngineContext>();
-	Song song(ctx->song);
 	deluge::vst::ScopedEngineContext scope(*ctx);
-	currentSong = &song;
 	auto sound = std::make_unique<deluge::vst::VstSound>();
 	ParamManagerForTimeline pm;
 
-	auto res = deluge::vst::loadSoundPatchFromXml(malformed, *ctx, song, *sound, pm);
+	auto res = deluge::vst::loadSoundPatchFromXml(malformed, *ctx, *sound, pm);
 	REQUIRE(res.error != Error::NONE);
 
-	auto emptyRes = deluge::vst::loadSoundPatchFromXml("", *ctx, song, *sound, pm);
+	auto emptyRes = deluge::vst::loadSoundPatchFromXml("", *ctx, *sound, pm);
 	REQUIRE(emptyRes.error != Error::NONE);
 
-	auto garbageRes = deluge::vst::loadSoundPatchFromXml("not xml at all <<<", *ctx, song, *sound, pm);
+	auto garbageRes = deluge::vst::loadSoundPatchFromXml("not xml at all <<<", *ctx, *sound, pm);
 	REQUIRE(garbageRes.error != Error::NONE);
 
 	// Stray closing tag after valid <defaultParams> (must fail XML structure check, not missing ParamManager)
 	const std::string strayCloseXml =
 	    R"(<?xml version="1.0" encoding="UTF-8"?><sound firmwareVersion="c1.3.0" mode="subtractive"><defaultParams volume="0x50000000" /></extra></sound>)";
-	auto strayRes = deluge::vst::loadSoundPatchFromXml(strayCloseXml, *ctx, song, *sound, pm);
+	auto strayRes = deluge::vst::loadSoundPatchFromXml(strayCloseXml, *ctx, *sound, pm);
 	REQUIRE(strayRes.error != Error::NONE);
 
 	const std::string badSelfCloseXml =
 	    R"(<?xml version="1.0" encoding="UTF-8"?><sound firmwareVersion="c1.3.0" mode="subtractive"><defaultParams volume="0x50000000" /garbage></sound>)";
-	auto badSelfCloseRes = deluge::vst::loadSoundPatchFromXml(badSelfCloseXml, *ctx, song, *sound, pm);
+	auto badSelfCloseRes = deluge::vst::loadSoundPatchFromXml(badSelfCloseXml, *ctx, *sound, pm);
 	REQUIRE(badSelfCloseRes.error != Error::NONE);
 
 	// Future earliestCompatibleFirmware check
 	const std::string futureXml =
 	    R"(<?xml version="1.0" encoding="UTF-8"?><sound firmwareVersion="99.0.0" earliestCompatibleFirmware="99.0.0" mode="subtractive"><defaultParams volume="0x50000000" /></sound>)";
-	auto futureRes = deluge::vst::loadSoundPatchFromXml(futureXml, *ctx, song, *sound, pm, false);
+	auto futureRes = deluge::vst::loadSoundPatchFromXml(futureXml, *ctx, *sound, pm, false);
 	REQUIRE(futureRes.error == Error::FILE_FIRMWARE_VERSION_TOO_NEW);
 
 	// Malformed duplicate `type` attributes (`wavetable` then `sample`) with embedded assets must not crash or mis-cast holder
@@ -225,13 +213,12 @@ TEST_CASE("XmlMemoryIoTest: malformed and truncated XML rejected cleanly", "[ws2
 		ParamManagerForTimeline dupPm;
 		deluge::vst::EmbeddedAudioBank dupBank;
 		auto dupRes =
-		    deluge::vst::loadSoundPatchFromXml(dupTypeXml, *ctx, song, *dupSound, dupPm, false, &archive, &dupBank);
+		    deluge::vst::loadSoundPatchFromXml(dupTypeXml, *ctx, *dupSound, dupPm, false, &archive, &dupBank);
 		REQUIRE(dupRes.error == Error::NONE);
 		dupSound.reset();
 	}
 
 	sound.reset();
-	currentSong = nullptr;
 }
 
 TEST_CASE("XmlMemoryIoTest: missing sample & wavetable metadata preserved with warnings and silent osc",
@@ -241,13 +228,11 @@ TEST_CASE("XmlMemoryIoTest: missing sample & wavetable metadata preserved with w
 	std::string savedXml;
 	{
 		auto ctx = std::make_unique<deluge::vst::EngineContext>();
-		Song song(ctx->song);
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 		auto sound = std::make_unique<deluge::vst::VstSound>();
 		ParamManagerForTimeline pm;
 
-		auto res = deluge::vst::loadSoundPatchFromXml(xml, *ctx, song, *sound, pm);
+		auto res = deluge::vst::loadSoundPatchFromXml(xml, *ctx, *sound, pm);
 		REQUIRE(res.error == Error::NONE);
 		REQUIRE(res.warnings.size() == 3);
 		REQUIRE(sound->sources[0].oscType == OscType::SAMPLE);
@@ -267,24 +252,21 @@ TEST_CASE("XmlMemoryIoTest: missing sample & wavetable metadata preserved with w
 		        == "SAMPLES/Wavetables/MissingBright.WAV");
 
 		// Rendering produces finite silent output (osc has no loaded audio file)
-		auto audio = renderNoteSequence(*ctx, song, *sound, pm);
+		auto audio = renderNoteSequence(*ctx, *sound, pm);
 		REQUIRE_FALSE(hasNonZeroAudio(audio));
 
-		savedXml = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, pm, &song);
+		savedXml = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, pm, *ctx);
 		sound.reset();
-		currentSong = nullptr;
 	}
 
 	// Reload serialized XML and confirm metadata survived intact
 	{
 		auto ctx = std::make_unique<deluge::vst::EngineContext>();
-		Song song(ctx->song);
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 		auto sound = std::make_unique<deluge::vst::VstSound>();
 		ParamManagerForTimeline pm;
 
-		auto res = deluge::vst::loadSoundPatchFromXml(savedXml, *ctx, song, *sound, pm);
+		auto res = deluge::vst::loadSoundPatchFromXml(savedXml, *ctx, *sound, pm);
 		REQUIRE(res.error == Error::NONE);
 		REQUIRE(res.warnings.size() == 3);
 		auto* r0 = static_cast<MultisampleRange*>(sound->sources[0].ranges.getElement(0));
@@ -299,7 +281,6 @@ TEST_CASE("XmlMemoryIoTest: missing sample & wavetable metadata preserved with w
 		        == "SAMPLES/Wavetables/MissingBright.WAV");
 
 		sound.reset();
-		currentSong = nullptr;
 	}
 }
 
@@ -321,43 +302,37 @@ TEST_CASE("XmlPresetRoundTrip: load -> render -> serialize -> reload bit-identic
 		std::string roundTrippedXml;
 		{
 			auto ctx = std::make_unique<deluge::vst::EngineContext>();
-			Song song(ctx->song);
 			deluge::vst::ScopedEngineContext scope(*ctx);
-			currentSong = &song;
 			auto sound = std::make_unique<deluge::vst::VstSound>();
 			ParamManagerForTimeline pm;
 
-			auto res = deluge::vst::loadSoundPatchFromXml(origXml, *ctx, song, *sound, pm);
+			auto res = deluge::vst::loadSoundPatchFromXml(origXml, *ctx, *sound, pm);
 			REQUIRE(res.error == Error::NONE);
 			REQUIRE(res.warnings.empty());
 
-			audioPass1 = renderNoteSequence(*ctx, song, *sound, pm);
+			audioPass1 = renderNoteSequence(*ctx, *sound, pm);
 			REQUIRE(hasNonZeroAudio(audioPass1));
 
-			roundTrippedXml = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, pm, &song);
+			roundTrippedXml = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, pm, *ctx);
 			REQUIRE(roundTrippedXml.find("<sound") != std::string::npos);
 			REQUIRE(roundTrippedXml.find("</sound>") != std::string::npos);
 
 			sound.reset();
-			currentSong = nullptr;
 		}
 
 		std::vector<int32_t> audioPass2;
 		{
 			auto ctx = std::make_unique<deluge::vst::EngineContext>();
-			Song song(ctx->song);
 			deluge::vst::ScopedEngineContext scope(*ctx);
-			currentSong = &song;
 			auto sound = std::make_unique<deluge::vst::VstSound>();
 			ParamManagerForTimeline pm;
 
-			auto res = deluge::vst::loadSoundPatchFromXml(roundTrippedXml, *ctx, song, *sound, pm);
+			auto res = deluge::vst::loadSoundPatchFromXml(roundTrippedXml, *ctx, *sound, pm);
 			REQUIRE(res.error == Error::NONE);
 			REQUIRE(res.warnings.empty());
 
-			audioPass2 = renderNoteSequence(*ctx, song, *sound, pm);
+			audioPass2 = renderNoteSequence(*ctx, *sound, pm);
 			sound.reset();
-			currentSong = nullptr;
 		}
 
 		REQUIRE(audioPass1 == audioPass2);
@@ -386,25 +361,22 @@ TEST_CASE("XmlMemoryIoTest: XML attribute escaping round-trip and integer overfl
 		REQUIRE(xml.find("&apos;") != std::string::npos);
 
 		auto ctx = std::make_unique<deluge::vst::EngineContext>();
-		Song song(ctx->song);
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 		auto sound = std::make_unique<deluge::vst::VstSound>();
 		ParamManagerForTimeline pm;
 		REQUIRE(pm.setupWithPatching() == Error::NONE);
 		deluge::vst::VstSound::initParams(&pm);
 
-		auto res = deluge::vst::loadSoundPatchFromXml(xml, *ctx, song, *sound, pm);
+		auto res = deluge::vst::loadSoundPatchFromXml(xml, *ctx, *sound, pm);
 		REQUIRE(res.error == Error::NONE);
 		REQUIRE(sound->sources[0].ranges.getNumElements() == 1);
 		auto* r0 = sound->sources[0].ranges.getElement(0);
 		REQUIRE(std::string(r0->getAudioFileHolder()->filePath.get()) == "SAMPLES/Tom & Jerry \"1\" <2>'s.WAV");
 
-		const std::string reserialized = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, pm, &song);
+		const std::string reserialized = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, pm, *ctx);
 		REQUIRE(reserialized.find("SAMPLES/Tom &amp; Jerry &quot;1&quot; &lt;2&gt;&apos;s.WAV") != std::string::npos);
 
 		sound.reset();
-		currentSong = nullptr;
 	}
 
 	// 2. Integer overflow in readTagOrAttributeValueInt() sets syntaxError_ and clamps cleanly instead of wrapping

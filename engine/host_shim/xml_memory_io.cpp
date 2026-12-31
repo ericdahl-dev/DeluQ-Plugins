@@ -269,14 +269,8 @@ Error MemoryXMLSerializer::closeFileAfterWriting(char const* /*path*/, char cons
 }
 
 std::string MemoryXMLSerializer::serializeSoundPatch(VstSound& sound, ParamManagerForTimeline& paramManager,
-                                                     Song* song) {
-	struct CurrentSongGuard {
-		Song* prev;
-		~CurrentSongGuard() noexcept { currentSong = prev; }
-	} songGuard{currentSong};
-	if (song != nullptr) {
-		currentSong = song;
-	}
+                                                     EngineContext& ctx) {
+	ScopedEngineContext engineScope(ctx);
 
 	MemoryXMLSerializer writer(16384);
 	writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -1034,7 +1028,7 @@ Error MemoryXMLDeserializer::openRootTag(char const* firstTagName, char const* a
 // Post-Load Sound Patch Loader
 // ============================================================================
 
-XmlLoadResult loadSoundPatchFromXml(std::string_view xml, EngineContext& ctx, Song& song, VstSound& sound,
+XmlLoadResult loadSoundPatchFromXml(std::string_view xml, EngineContext& ctx, VstSound& sound,
                                     ParamManagerForTimeline& paramManager, bool ignoreIncorrectFirmware,
                                     const EmbeddedAssetArchive* embeddedAssets,
                                     EmbeddedAudioBank* outAudioBank) {
@@ -1045,13 +1039,6 @@ XmlLoadResult loadSoundPatchFromXml(std::string_view xml, EngineContext& ctx, So
 	}
 
 	ScopedEngineContext engineScope(ctx);
-	Song* prevSong = currentSong;
-	currentSong = &song;
-
-	struct SongGuard {
-		Song* prev;
-		~SongGuard() noexcept { currentSong = prev; }
-	} songGuard{prevSong};
 
 	MemoryXMLDeserializer reader(xml);
 	result.error = reader.openRootTag("sound", "synth", ignoreIncorrectFirmware);
@@ -1072,7 +1059,7 @@ XmlLoadResult loadSoundPatchFromXml(std::string_view xml, EngineContext& ctx, So
 	ScopedActiveDeserializerFirmware fwScope(ctx, reader.firmwareVersion());
 
 	ModelStackStorage msStorage;
-	auto* modelStack = setupModelStackWithModControllable(msStorage.raw(), &song, nullptr, &sound);
+	auto* modelStack = setupModelStackWithModControllable(msStorage.raw(), &ctx.firmwareSong(), nullptr, &sound);
 
 	result.error = sound.readFromFile(reader, modelStack, 0, &sound.arpSettings);
 	result.firmwareVersion = ctx.songFirmwareVersion;
@@ -1174,7 +1161,8 @@ XmlLoadResult loadSoundPatchFromXml(std::string_view xml, EngineContext& ctx, So
 
 	ModelStackStorage msThreeStorage;
 	auto* msThree =
-	    setupModelStackWithThreeMainThingsButNoNoteRow(msThreeStorage.raw(), &song, &sound, nullptr, &paramManager);
+	    setupModelStackWithThreeMainThingsButNoNoteRow(msThreeStorage.raw(), &ctx.firmwareSong(), &sound, nullptr,
+	                                                   &paramManager);
 	auto* patchCableSet = paramManager.getPatchCableSet();
 	auto* msPatch = msThree->addParamCollectionAndId(patchCableSet, paramManager.getPatchCableSetSummary(), 0);
 	patchCableSet->setupPatching(msPatch);

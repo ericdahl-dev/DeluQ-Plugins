@@ -248,13 +248,13 @@ SpectrumCheck analyzeSpectrum(const std::vector<int32_t>& pcm, double expectedFr
 	return out;
 }
 
-std::vector<int32_t> renderNoteToMono(deluge::vst::EngineContext& ctx, Song& song, deluge::vst::VstSound& sound,
+std::vector<int32_t> renderNoteToMono(deluge::vst::EngineContext& ctx, deluge::vst::VstSound& sound,
                                       ParamManagerForTimeline& pm, int32_t midiNote, int numBlocks, int blockSize) {
 	deluge::vst::ScopedEngineContext scope(ctx);
-	currentSong = &song;
 
 	deluge::vst::ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx.firmwareSong(), &sound, nullptr,
+	                                                          &pm);
 
 	constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 	sound.noteOn(ms, midiNote, zeroMpe.data(), 0, 0, 0, 127, 16);
@@ -273,16 +273,12 @@ std::vector<int32_t> renderNoteToMono(deluge::vst::EngineContext& ctx, Song& son
 	}
 
 	sound.killAllVoices();
-	if (currentSong == &song) {
-		currentSong = nullptr;
-	}
 	return out;
 }
 
-void initWavetablePatch(deluge::vst::EngineContext& ctx, Song& song, deluge::vst::VstSound& sound,
+void initWavetablePatch(deluge::vst::EngineContext& ctx, deluge::vst::VstSound& sound,
                         ParamManagerForTimeline& pm, SynthMode synthMode = SynthMode::SUBTRACTIVE) {
 	deluge::vst::ScopedEngineContext scope(ctx);
-	currentSong = &song;
 
 	REQUIRE(pm.setupWithPatching() == Error::NONE);
 	deluge::vst::VstSound::initParams(&pm);
@@ -311,18 +307,18 @@ void initWavetablePatch(deluge::vst::EngineContext& ctx, Song& song, deluge::vst
 	REQUIRE(pm.ensureExpressionParamSetExists());
 
 	deluge::vst::ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx.firmwareSong(), &sound, nullptr,
+	                                                          &pm);
 	auto* patchCableSet = pm.getPatchCableSet();
 	patchCableSet->setupPatching(ms->addParamCollectionAndId(patchCableSet, pm.getPatchCableSetSummary(), 0));
 	sound.patcher.performInitialPatching(sound, pm);
 	sound.reassessRenderSkippingStatus(ms->addSoundFlags());
 }
 
-void initSamplePatch(deluge::vst::EngineContext& ctx, Song& song, deluge::vst::VstSound& sound,
+void initSamplePatch(deluge::vst::EngineContext& ctx, deluge::vst::VstSound& sound,
                      ParamManagerForTimeline& pm, SampleRepeatMode repeatMode = SampleRepeatMode::CUT,
                      bool reversed = false, InterpolationMode interpMode = InterpolationMode::SMOOTH) {
 	deluge::vst::ScopedEngineContext scope(ctx);
-	currentSong = &song;
 
 	REQUIRE(pm.setupWithPatching() == Error::NONE);
 	deluge::vst::VstSound::initParams(&pm);
@@ -354,21 +350,22 @@ void initSamplePatch(deluge::vst::EngineContext& ctx, Song& song, deluge::vst::V
 	REQUIRE(pm.ensureExpressionParamSetExists());
 
 	deluge::vst::ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx.firmwareSong(), &sound, nullptr,
+	                                                          &pm);
 	auto* patchCableSet = pm.getPatchCableSet();
 	patchCableSet->setupPatching(ms->addParamCollectionAndId(patchCableSet, pm.getPatchCableSetSummary(), 0));
 	sound.patcher.performInitialPatching(sound, pm);
 	sound.reassessRenderSkippingStatus(ms->addSoundFlags());
 }
 
-std::vector<StereoSample> renderNoteToStereo(deluge::vst::EngineContext& ctx, Song& song, deluge::vst::VstSound& sound,
+std::vector<StereoSample> renderNoteToStereo(deluge::vst::EngineContext& ctx, deluge::vst::VstSound& sound,
                                              ParamManagerForTimeline& pm, int32_t midiNote, int numBlocks,
                                              int blockSize) {
 	deluge::vst::ScopedEngineContext scope(ctx);
-	currentSong = &song;
 
 	deluge::vst::ModelStackStorage msStorage;
-	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, &sound, nullptr, &pm);
+	auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx.firmwareSong(), &sound, nullptr,
+	                                                          &pm);
 
 	constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 	sound.noteOn(ms, midiNote, zeroMpe.data(), 0, 0, 0, 127, 16);
@@ -385,9 +382,6 @@ std::vector<StereoSample> renderNoteToStereo(deluge::vst::EngineContext& ctx, So
 	}
 
 	sound.killAllVoices();
-	if (currentSong == &song) {
-		currentSong = nullptr;
-	}
 	return out;
 }
 
@@ -885,20 +879,19 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 		REQUIRE(wt->getBands().front().cycleSizeMagnitude <= 13);
 
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initWavetablePatch(*ctx, song, *sound, pm);
+		initWavetablePatch(*ctx, *sound, pm);
 
 		auto* range = static_cast<MultiWaveTableRange*>(sound->sources[0].getOrCreateFirstRange());
 		REQUIRE(range != nullptr);
 		range->waveTableHolder.setAudioFile(wt.get());
 
-		const auto pcm = renderNoteToMono(*ctx, song, *sound, pm, 60, 64, 64);
+		const auto pcm = renderNoteToMono(*ctx, *sound, pm, 60, 64, 64);
 		const auto spec = analyzeSpectrum(pcm, 261.625565, 44100.0);
 		REQUIRE(spec.fundamentalRatio > 0.98);
 		REQUIRE(spec.harmonicEnergyAboveFundamental < 0.01);
@@ -906,7 +899,6 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 		{
 			ScopedEngineContext scope(*ctx);
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -918,14 +910,13 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 		REQUIRE(wt->getNumCycles() == 2);
 
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initWavetablePatch(*ctx, song, *sound, pm);
+		initWavetablePatch(*ctx, *sound, pm);
 
 		auto* range = static_cast<MultiWaveTableRange*>(sound->sources[0].getOrCreateFirstRange());
 		range->waveTableHolder.setAudioFile(wt.get());
@@ -935,13 +926,13 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 		// Wave position at minimum (-2^31) -> pure sine cycle 0
 		patched->params[deluge::modulation::params::LOCAL_OSC_A_WAVE_INDEX].setCurrentValueBasicForSetup(
 		    std::numeric_limits<int32_t>::min());
-		const auto pcmSine = renderNoteToMono(*ctx, song, *sound, pm, 60, 64, 64);
+		const auto pcmSine = renderNoteToMono(*ctx, *sound, pm, 60, 64, 64);
 		const auto specSine = analyzeSpectrum(pcmSine, 261.625565, 44100.0);
 
 		// Wave position at maximum (+2^31 - 1) -> saw cycle 1 (no signed overflow/OOB)
 		patched->params[deluge::modulation::params::LOCAL_OSC_A_WAVE_INDEX].setCurrentValueBasicForSetup(
 		    std::numeric_limits<int32_t>::max());
-		const auto pcmSaw = renderNoteToMono(*ctx, song, *sound, pm, 60, 64, 64);
+		const auto pcmSaw = renderNoteToMono(*ctx, *sound, pm, 60, 64, 64);
 		const auto specSaw = analyzeSpectrum(pcmSaw, 261.625565, 44100.0);
 
 		REQUIRE(specSine.harmonicEnergyAboveFundamental < 0.02);
@@ -1005,7 +996,6 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 		{
 			ScopedEngineContext scope(*ctx);
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -1098,14 +1088,13 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 		REQUIRE(wtHigh->buildFromDecodedAudio(harmonic2) == Error::NONE);
 
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initWavetablePatch(*ctx, song, *sound, pm);
+		initWavetablePatch(*ctx, *sound, pm);
 
 		{
 			ScopedEngineContext scope(*ctx);
@@ -1121,11 +1110,11 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 		}
 
 		// Note 48 uses wtLow (fundamental ~130.81 Hz); Note 72 uses wtHigh (2nd harmonic ~1046.50 Hz instead of 523.25 Hz)
-		const auto pcmLow = renderNoteToMono(*ctx, song, *sound, pm, 48, 64, 64);
+		const auto pcmLow = renderNoteToMono(*ctx, *sound, pm, 48, 64, 64);
 		const auto specLow = analyzeSpectrum(pcmLow, 130.8128, 44100.0);
 		REQUIRE(specLow.fundamentalRatio > 0.95);
 
-		const auto pcmHigh = renderNoteToMono(*ctx, song, *sound, pm, 72, 64, 64);
+		const auto pcmHigh = renderNoteToMono(*ctx, *sound, pm, 72, 64, 64);
 		const auto specHigh2x = analyzeSpectrum(pcmHigh, 1046.502, 44100.0);
 		REQUIRE(specHigh2x.fundamentalRatio > 0.95);
 
@@ -1145,9 +1134,9 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 
 		{
 			ScopedEngineContext scope(*ctx);
-			currentSong = &song;
 			ModelStackStorage msStorage;
-			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(),
+			                                                          sound.get(), nullptr, &pm);
 			constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 
 			resetRtAllocViolationCounts();
@@ -1168,7 +1157,6 @@ TEST_CASE("EmbeddedAudioDspTest: WaveTable single-cycle (2048, 1500, >8192), mor
 			REQUIRE(getRtDeallocViolationCount() == 0);
 
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 }
@@ -1202,25 +1190,23 @@ TEST_CASE("EmbeddedAudioDspTest: Sample formats, pitch, non-44.1kHz rate, headro
 	double vaRms = 0.0;
 	{
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initSamplePatch(*ctx, song, *sound, pm);
+		initSamplePatch(*ctx, *sound, pm);
 		{
 			ScopedEngineContext scope(*ctx);
 			sound->sources[0].setOscType(OscType::SINE);
 		}
-		const auto vaPcm = renderNoteToMono(*ctx, song, *sound, pm, 60, 64, 64);
+		const auto vaPcm = renderNoteToMono(*ctx, *sound, pm, 60, 64, 64);
 		vaRms = computeRmsNormalized(vaPcm);
 		REQUIRE(vaRms > 0.005);
 		{
 			ScopedEngineContext scope(*ctx);
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -1251,14 +1237,13 @@ TEST_CASE("EmbeddedAudioDspTest: Sample formats, pitch, non-44.1kHz rate, headro
 		auto sample = makeSampleFromMemoryBytes(raw);
 
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::LOOP);
+		initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::LOOP);
 
 		{
 			ScopedEngineContext scope(*ctx);
@@ -1269,7 +1254,7 @@ TEST_CASE("EmbeddedAudioDspTest: Sample formats, pitch, non-44.1kHz rate, headro
 		}
 
 		// MIDI 60 -> 440 Hz (even for 48 kHz source!)
-		const auto pcm60 = renderNoteToMono(*ctx, song, *sound, pm, 60, 64, 64);
+		const auto pcm60 = renderNoteToMono(*ctx, *sound, pm, 60, 64, 64);
 		const auto spec60 = analyzeSpectrum(pcm60, 440.0, 44100.0);
 		REQUIRE(spec60.fundamentalRatio > 0.90);
 		const double sampleRms = computeRmsNormalized(pcm60);
@@ -1277,14 +1262,13 @@ TEST_CASE("EmbeddedAudioDspTest: Sample formats, pitch, non-44.1kHz rate, headro
 		REQUIRE(sampleRms > vaRms * 0.35);
 
 		// MIDI 72 -> 880 Hz (2x speed)
-		const auto pcm72 = renderNoteToMono(*ctx, song, *sound, pm, 72, 64, 64);
+		const auto pcm72 = renderNoteToMono(*ctx, *sound, pm, 72, 64, 64);
 		const auto spec72 = analyzeSpectrum(pcm72, 880.0, 44100.0);
 		REQUIRE(spec72.fundamentalRatio > 0.85);
 
 		{
 			ScopedEngineContext scope(*ctx);
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 }
@@ -1301,19 +1285,19 @@ TEST_CASE("EmbeddedAudioDspTest: Sample 4 channel/unison combinations and render
 			for (const bool renderInStereo : {true, false}) {
 				auto ctx = std::make_unique<EngineContext>();
 				ctx->renderInStereo = renderInStereo;
-				Song song(ctx->song);
 				std::unique_ptr<VstSound> sound;
 				{
 					ScopedEngineContext scope(*ctx);
 					sound = std::make_unique<VstSound>();
 				}
 				ParamManagerForTimeline pm;
-				initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::LOOP);
+				initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::LOOP);
 
 				{
 					ScopedEngineContext scope(*ctx);
 					auto* msStorage = new ModelStackStorage();
-					auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage->raw(), &song, sound.get(),
+					auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage->raw(), &ctx->firmwareSong(),
+					                                                          sound.get(),
 					                                                          nullptr, &pm);
 					sound->setNumUnison(stereoUnison ? 4 : 1, ms->addSoundFlags());
 					sound->setUnisonStereoSpread(stereoUnison ? 50 : 0);
@@ -1325,8 +1309,8 @@ TEST_CASE("EmbeddedAudioDspTest: Sample 4 channel/unison combinations and render
 				}
 
 				// Note 64 (~415 Hz resampled) and Note 60 (native)
-				const auto stereo60 = renderNoteToStereo(*ctx, song, *sound, pm, 60, 16, 64);
-				const auto stereo64 = renderNoteToStereo(*ctx, song, *sound, pm, 64, 16, 64);
+				const auto stereo60 = renderNoteToStereo(*ctx, *sound, pm, 60, 16, 64);
+				const auto stereo64 = renderNoteToStereo(*ctx, *sound, pm, 64, 16, 64);
 				double energyL = 0.0;
 				double energyR = 0.0;
 				for (const auto& s : stereo60) {
@@ -1351,7 +1335,6 @@ TEST_CASE("EmbeddedAudioDspTest: Sample 4 channel/unison combinations and render
 				{
 					ScopedEngineContext scope(*ctx);
 					sound.reset();
-					currentSong = nullptr;
 				}
 			}
 		}
@@ -1366,14 +1349,13 @@ TEST_CASE("EmbeddedAudioDspTest: Sample ONCE auto-release regression (1-frame & 
 	for (const uint32_t frames : {1u, 32u}) {
 		auto shortSample = makeMonoRampSample(frames);
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::ONCE);
+		initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::ONCE);
 		// Mid release stage so hasReleaseStage() == true (LOCAL_ENV_0_RELEASE <= 18359)
 		pm.getPatchedParamSet()->params[deluge::modulation::params::LOCAL_ENV_0_RELEASE].setCurrentValueBasicForSetup(
 		    -1800000000);
@@ -1384,9 +1366,9 @@ TEST_CASE("EmbeddedAudioDspTest: Sample ONCE auto-release regression (1-frame & 
 			range->sampleHolder.setAudioFile(shortSample.get());
 			range->sampleHolder.onSampleAttached(false, FirmwareVersion::current());
 
-			currentSong = &song;
 			ModelStackStorage msStorage;
-			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(),
+			                                                          sound.get(), nullptr, &pm);
 			constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 			sound->noteOn(ms, 60, zeroMpe.data(), 0, 0, 0, 127, 16);
 
@@ -1401,7 +1383,6 @@ TEST_CASE("EmbeddedAudioDspTest: Sample ONCE auto-release regression (1-frame & 
 			REQUIRE(sound->voices().empty());
 			REQUIRE(ctx->voiceSamplePool.inUse() == 0);
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -1423,14 +1404,13 @@ TEST_CASE("EmbeddedAudioDspTest: Sample ONCE auto-release regression (1-frame & 
 		REQUIRE(loopSample->initFromDecodedAudio(buf) == Error::NONE);
 
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::CUT);
+		initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::CUT);
 		pm.getPatchedParamSet()->params[deluge::modulation::params::LOCAL_ENV_0_RELEASE].setCurrentValueBasicForSetup(
 		    -1600000000);
 
@@ -1442,9 +1422,9 @@ TEST_CASE("EmbeddedAudioDspTest: Sample ONCE auto-release regression (1-frame & 
 			range->sampleHolder.setAudioFile(loopSample.get());
 			range->sampleHolder.onSampleAttached(false, FirmwareVersion::current());
 
-			currentSong = &song;
 			ModelStackStorage msStorage;
-			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(),
+			                                                          sound.get(), nullptr, &pm);
 			constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 			sound->noteOn(ms, 60, zeroMpe.data(), 0, 0, 0, 127, 16);
 
@@ -1481,7 +1461,6 @@ TEST_CASE("EmbeddedAudioDspTest: Sample ONCE auto-release regression (1-frame & 
 			REQUIRE(sawNegativeTail);
 			REQUIRE(sound->voices().empty());
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 }
@@ -1495,8 +1474,6 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		auto rampSample = makeMonoRampSample(512);
 		auto ctxFwd = std::make_unique<EngineContext>();
 		auto ctxRev = std::make_unique<EngineContext>();
-		Song songFwd(ctxFwd->song);
-		Song songRev(ctxRev->song);
 		std::unique_ptr<VstSound> soundFwd;
 		std::unique_ptr<VstSound> soundRev;
 		{
@@ -1509,8 +1486,8 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		}
 		ParamManagerForTimeline pmFwd;
 		ParamManagerForTimeline pmRev;
-		initSamplePatch(*ctxFwd, songFwd, *soundFwd, pmFwd, SampleRepeatMode::CUT, false);
-		initSamplePatch(*ctxRev, songRev, *soundRev, pmRev, SampleRepeatMode::CUT, true);
+		initSamplePatch(*ctxFwd, *soundFwd, pmFwd, SampleRepeatMode::CUT, false);
+		initSamplePatch(*ctxRev, *soundRev, pmRev, SampleRepeatMode::CUT, true);
 
 		{
 			ScopedEngineContext s1(*ctxFwd);
@@ -1525,8 +1502,8 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 			rRev->sampleHolder.onSampleAttached(true, FirmwareVersion::current());
 		}
 
-		const auto pcmFwd = renderNoteToMono(*ctxFwd, songFwd, *soundFwd, pmFwd, 60, 8, 64);
-		const auto pcmRev = renderNoteToMono(*ctxRev, songRev, *soundRev, pmRev, 60, 8, 64);
+		const auto pcmFwd = renderNoteToMono(*ctxFwd, *soundFwd, pmFwd, 60, 8, 64);
+		const auto pcmRev = renderNoteToMono(*ctxRev, *soundRev, pmRev, 60, 8, 64);
 		// Note: Voice::render skips first block (justCreated=false->true), so audio starts at index 64;
 		// ramp goes from negative to positive in forward vs positive to negative in reversed.
 		REQUIRE(pcmFwd[70] < 0);
@@ -1537,12 +1514,10 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		{
 			ScopedEngineContext s1(*ctxFwd);
 			soundFwd.reset();
-			currentSong = nullptr;
 		}
 		{
 			ScopedEngineContext s2(*ctxRev);
 			soundRev.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -1552,14 +1527,13 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		auto sHigh = makeSampleFromMemoryBytes(makeSineWavBytes(440.0, 44100, 16384, 1, 16));
 
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::LOOP);
+		initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::LOOP);
 
 		{
 			ScopedEngineContext scope(*ctx);
@@ -1581,19 +1555,18 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		}
 
 		// MIDI 48 (-1 octave relative to 60 on 220 Hz) -> 110 Hz
-		const auto pcmLow = renderNoteToMono(*ctx, song, *sound, pm, 48, 64, 64);
+		const auto pcmLow = renderNoteToMono(*ctx, *sound, pm, 48, 64, 64);
 		const auto specLow = analyzeSpectrum(pcmLow, 110.0, 44100.0);
 		REQUIRE(specLow.fundamentalRatio > 0.85);
 
 		// MIDI 72 (+1 octave minus 12 transpose on 440 Hz) -> 440 Hz
-		const auto pcmHigh = renderNoteToMono(*ctx, song, *sound, pm, 72, 64, 64);
+		const auto pcmHigh = renderNoteToMono(*ctx, *sound, pm, 72, 64, 64);
 		const auto specHigh = analyzeSpectrum(pcmHigh, 440.0, 44100.0);
 		REQUIRE(specHigh.fundamentalRatio > 0.85);
 
 		{
 			ScopedEngineContext scope(*ctx);
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -1602,14 +1575,13 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		auto sineSample = makeSampleFromMemoryBytes(makeSineWavBytes(440.0, 44100, 16384, 1, 16));
 		for (const InterpolationMode mode : {InterpolationMode::LINEAR, InterpolationMode::SMOOTH}) {
 			auto ctx = std::make_unique<EngineContext>();
-			Song song(ctx->song);
 			std::unique_ptr<VstSound> sound;
 			{
 				ScopedEngineContext scope(*ctx);
 				sound = std::make_unique<VstSound>();
 			}
 			ParamManagerForTimeline pm;
-			initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::LOOP, false, mode);
+			initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::LOOP, false, mode);
 			{
 				ScopedEngineContext scope(*ctx);
 				auto* range = static_cast<MultisampleRange*>(sound->sources[0].getOrCreateFirstRange());
@@ -1617,17 +1589,17 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 				range->sampleHolder.onSampleAttached(false, FirmwareVersion::current());
 			}
 
-			const auto pcm67 = renderNoteToMono(*ctx, song, *sound, pm, 67, 64, 64);
+			const auto pcm67 = renderNoteToMono(*ctx, *sound, pm, 67, 64, 64);
 			const auto spec67 = analyzeSpectrum(pcm67, 440.0 * std::pow(2.0, 7.0 / 12.0), 44100.0);
 			REQUIRE(spec67.fundamentalRatio > 0.85);
 
 			// Dynamic setNumUnison 1 -> 4 -> 1 while voice is active (red-then-green for sound.cpp:3183 leak)
 			{
 				ScopedEngineContext scope(*ctx);
-				currentSong = &song;
 				ModelStackStorage msStorage;
 				auto* ms =
-				    setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+				    setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(), sound.get(),
+				                                                   nullptr, &pm);
 				constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 				sound->noteOn(ms, 67, zeroMpe.data(), 0, 0, 0, 127, 16);
 				REQUIRE(ctx->voiceSamplePool.inUse() == 1);
@@ -1651,21 +1623,19 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 				sound->killAllVoices();
 				REQUIRE(ctx->voiceSamplePool.inUse() == 0);
 				sound.reset();
-				currentSong = nullptr;
 			}
 		}
 
 		// SampleRepeatMode::STRETCH plays pitched audio gracefully without crash/SIGFPE
 		{
 			auto ctx = std::make_unique<EngineContext>();
-			Song song(ctx->song);
 			std::unique_ptr<VstSound> sound;
 			{
 				ScopedEngineContext scope(*ctx);
 				sound = std::make_unique<VstSound>();
 			}
 			ParamManagerForTimeline pm;
-			initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::STRETCH);
+			initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::STRETCH);
 			{
 				ScopedEngineContext scope(*ctx);
 				sound->sources[0].sampleControls.pitchAndSpeedAreIndependent = true;
@@ -1673,12 +1643,11 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 				range->sampleHolder.setAudioFile(sineSample.get());
 				range->sampleHolder.onSampleAttached(false, FirmwareVersion::current());
 			}
-			const auto pcmStretch = renderNoteToMono(*ctx, song, *sound, pm, 65, 32, 64);
+			const auto pcmStretch = renderNoteToMono(*ctx, *sound, pm, 65, 32, 64);
 			REQUIRE(computeRmsNormalized(pcmStretch) > 0.01);
 			{
 				ScopedEngineContext scope(*ctx);
 				sound.reset();
-				currentSong = nullptr;
 			}
 		}
 	}
@@ -1687,20 +1656,19 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 	{
 		auto stereoSample = makeSampleFromMemoryBytes(makeSineWavBytes(261.63, 44100, 16384, 2, 16));
 		auto ctx = std::make_unique<EngineContext>();
-		Song song(ctx->song);
 		std::unique_ptr<VstSound> sound;
 		{
 			ScopedEngineContext scope(*ctx);
 			sound = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pm;
-		initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::LOOP);
+		initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::LOOP);
 
 		{
 			ScopedEngineContext scope(*ctx);
-			currentSong = &song;
 			ModelStackStorage msStorage;
-			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+			auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(),
+			                                                          sound.get(), nullptr, &pm);
 			sound->setNumUnison(4, ms->addSoundFlags());
 			sound->setUnisonStereoSpread(50);
 
@@ -1730,7 +1698,6 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 			REQUIRE(ctx->voiceSamplePool.inUse() == 0);
 
 			sound.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -1806,15 +1773,14 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		// Also verify unplayable sample leaves voicePart inactive without crashing or leaking voiceSamplePool
 		Sample unplayableSample;
 		unplayableSample.unplayable = true;
-		Song song(ctx->song);
 		auto sound = std::make_unique<VstSound>();
 		ParamManagerForTimeline pm;
-		initSamplePatch(*ctx, song, *sound, pm, SampleRepeatMode::CUT);
-		currentSong = &song;
+		initSamplePatch(*ctx, *sound, pm, SampleRepeatMode::CUT);
 		auto* r = static_cast<MultisampleRange*>(sound->sources[0].getOrCreateFirstRange());
 		r->sampleHolder.setAudioFile(&unplayableSample);
 		ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &pm);
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(), sound.get(),
+		                                                          nullptr, &pm);
 		constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 		sound->noteOn(ms, 60, zeroMpe.data(), 0, 0, 0, 127, 16);
 		REQUIRE(ctx->voiceSamplePool.inUse() == 0);
@@ -1828,7 +1794,6 @@ TEST_CASE("EmbeddedAudioDspTest: Sample reversed, sampleRanges multisample, LINE
 		sound->killAllVoices();
 		REQUIRE(ctx->voiceSamplePool.inUse() == 0);
 		sound.reset();
-		currentSong = nullptr;
 	}
 }
 
@@ -1903,7 +1868,6 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 
 	// 1. Verify attachment, fileName preservation, and LFO->oscAPitch cable activation (proving attachment ran before setupPatching)
 	auto ctx = std::make_unique<EngineContext>();
-	Song song(ctx->song);
 	std::unique_ptr<VstSound> sound;
 	{
 		ScopedEngineContext scope(*ctx);
@@ -1913,7 +1877,7 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 	EmbeddedAudioBank bank;
 
 	const XmlLoadResult res =
-	    loadSoundPatchFromXml(patchXml, *ctx, song, *sound, pm, false, &archive, &bank);
+	    loadSoundPatchFromXml(patchXml, *ctx, *sound, pm, false, &archive, &bank);
 	REQUIRE(res.error == Error::NONE);
 	REQUIRE(res.warnings.empty());
 	REQUIRE(bank.sampleCount() == 1);
@@ -1943,16 +1907,14 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 		}
 	}
 	REQUIRE(foundLfoPitchCable);
-	const auto modulatedPcm = renderNoteToMono(*ctx, song, *sound, pm, 60, 16, 64);
+	const auto modulatedPcm = renderNoteToMono(*ctx, *sound, pm, 60, 16, 64);
 	REQUIRE(computeRmsNormalized(modulatedPcm) > 0.001);
 
 	// Serialized XML must preserve fileName attributes (not empty "")
 	std::string serializedXml;
 	{
 		ScopedEngineContext scope(*ctx);
-		currentSong = &song;
-		serializedXml = MemoryXMLSerializer::serializeSoundPatch(*sound, pm, &song);
-		currentSong = nullptr;
+		serializedXml = MemoryXMLSerializer::serializeSoundPatch(*sound, pm, *ctx);
 	}
 	REQUIRE(serializedXml.find("SAMPLES/Test/Sine440.wav") != std::string::npos);
 	REQUIRE(serializedXml.find("SAMPLES/WT/PureSine.wav") != std::string::npos);
@@ -1968,7 +1930,6 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 </sound>)xml";
 	{
 		auto ctx2 = std::make_unique<EngineContext>();
-		Song song2(ctx2->song);
 		std::unique_ptr<VstSound> sound2;
 		{
 			ScopedEngineContext scope(*ctx2);
@@ -1977,7 +1938,7 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 		ParamManagerForTimeline pm2;
 		EmbeddedAudioBank bank2;
 		const XmlLoadResult res2 =
-		    loadSoundPatchFromXml(stretchXml, *ctx2, song2, *sound2, pm2, false, &archive, &bank2);
+		    loadSoundPatchFromXml(stretchXml, *ctx2, *sound2, pm2, false, &archive, &bank2);
 		REQUIRE(res2.error == Error::NONE);
 		REQUIRE(res2.warnings.size() == 1);
 		REQUIRE(res2.warnings[0].find("STRETCH") != std::string::npos);
@@ -1985,7 +1946,6 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 		{
 			ScopedEngineContext scope(*ctx2);
 			sound2.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -2005,14 +1965,13 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 		REQUIRE(revSample->initFromDecodedAudio(buf) == Error::NONE);
 
 		auto ctxRev = std::make_unique<EngineContext>();
-		Song songRev(ctxRev->song);
 		std::unique_ptr<VstSound> soundRev;
 		{
 			ScopedEngineContext scope(*ctxRev);
 			soundRev = std::make_unique<VstSound>();
 		}
 		ParamManagerForTimeline pmRev;
-		initSamplePatch(*ctxRev, songRev, *soundRev, pmRev, SampleRepeatMode::CUT, true);
+		initSamplePatch(*ctxRev, *soundRev, pmRev, SampleRepeatMode::CUT, true);
 		pmRev.getPatchedParamSet()->params[deluge::modulation::params::LOCAL_ENV_0_RELEASE].setCurrentValueBasicForSetup(
 		    -1600000000);
 
@@ -2024,10 +1983,10 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 			range->sampleHolder.setAudioFile(revSample.get());
 			range->sampleHolder.onSampleAttached(true, FirmwareVersion::current());
 
-			currentSong = &songRev;
 			ModelStackStorage msStorage;
 			auto* ms =
-			    setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &songRev, soundRev.get(), nullptr, &pmRev);
+			    setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctxRev->firmwareSong(), soundRev.get(),
+			                                                   nullptr, &pmRev);
 			constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 			soundRev->noteOn(ms, 60, zeroMpe.data(), 0, 0, 0, 127, 16);
 
@@ -2059,7 +2018,6 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 			}
 			REQUIRE(soundRev->voices().empty());
 			soundRev.reset();
-			currentSong = nullptr;
 		}
 	}
 
@@ -2103,6 +2061,5 @@ TEST_CASE("EmbeddedAudioDspTest: loadSoundPatchFromXml attaches embedded audio, 
 	{
 		ScopedEngineContext scope(*ctx);
 		sound.reset();
-		currentSong = nullptr;
 	}
 }

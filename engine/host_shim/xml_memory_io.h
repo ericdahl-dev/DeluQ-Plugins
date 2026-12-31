@@ -10,7 +10,6 @@
 #include <vector>
 
 class ParamManagerForTimeline;
-class Song;
 
 namespace deluge::vst {
 
@@ -48,7 +47,7 @@ public:
 	[[nodiscard]] std::string takeString() noexcept { return std::move(buffer_); }
 
 	/// Serializes a VstSound + ParamManagerForTimeline into a complete Deluge 1.3 `<sound ...>...</sound>` XML document.
-	static std::string serializeSoundPatch(VstSound& sound, ParamManagerForTimeline& paramManager, Song* song = nullptr);
+	static std::string serializeSoundPatch(VstSound& sound, ParamManagerForTimeline& paramManager, EngineContext& ctx);
 
 private:
 	std::string buffer_;
@@ -139,7 +138,7 @@ struct XmlLoadResult {
 /// capturing the loaded `ParamManagerForTimeline` via `SongContext::backUpParamManager`, running the full
 /// post-load init sequence (`ensureExpressionParamSetExists`, `setupPatching`, `performInitialPatching`,
 /// `reassessRenderSkippingStatus`), and collecting non-fatal missing-sample / wavetable warnings.
-XmlLoadResult loadSoundPatchFromXml(std::string_view xml, EngineContext& ctx, Song& song, VstSound& sound,
+XmlLoadResult loadSoundPatchFromXml(std::string_view xml, EngineContext& ctx, VstSound& sound,
                                     ParamManagerForTimeline& paramManager,
                                     bool ignoreIncorrectFirmware = false,
                                     const EmbeddedAssetArchive* embeddedAssets = nullptr,

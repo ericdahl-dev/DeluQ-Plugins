@@ -4,6 +4,7 @@
 #include "host_shim/memory_shim.h"
 #include "host_shim/vst_state_envelope.h"
 #include "plugins/deluge_synth/SynthProcessor.h"
+#include "saved_project_compat_test.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1571,6 +1572,46 @@ TEST_CASE("SynthGoldenAndStateTest: synced arpeggiator playback, BPM scaling, by
 	}
 }
 
+TEST_CASE("SynthGoldenAndStateTest: reverb returns at the firmware's level", "[ws4][golden][reverb]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	// RMS of what the reverb adds to a held note, for each model at full send.
+	const auto wetRms = [](int model) {
+		const auto render = [model](float send) {
+			deluge::vst::SynthProcessor proc;
+			proc.prepareToPlay(44100.0, 64);
+			auto& apvts = proc.getApvts();
+			auto* modelParam = apvts.getParameter("reverb_model");
+			modelParam->setValueNotifyingHost(modelParam->convertTo0to1(static_cast<float>(model)));
+			apvts.getParameter("reverb_amount")->setValueNotifyingHost(send);
+			std::vector<double> out;
+			juce::AudioBuffer<float> audio(2, 64);
+			for (int b = 0; b < 700; ++b) {
+				juce::MidiBuffer midi;
+				if (b == 0) {
+					midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<uint8_t>(100)), 0);
+				}
+				audio.clear();
+				proc.processBlock(audio, midi);
+				for (int i = 0; i < 64; ++i) {
+					out.push_back(static_cast<double>(audio.getSample(0, i)));
+				}
+			}
+			proc.releaseResources();
+			return out;
+		};
+		const auto dry = render(0.0f);
+		const auto wet = render(1.0f);
+		double sum = 0.0;
+		for (std::size_t i = 0; i < dry.size(); ++i) {
+			sum += (wet[i] - dry[i]) * (wet[i] - dry[i]);
+		}
+		return std::sqrt(sum / static_cast<double>(dry.size()));
+	};
+	CHECK(wetRms(0) == Catch::Approx(0.1278).epsilon(0.05)); // Freeverb
+	CHECK(wetRms(1) == Catch::Approx(0.1636).epsilon(0.05)); // Mutable
+	CHECK(wetRms(2) == Catch::Approx(0.0854).epsilon(0.05)); // Digital
+}
+
 TEST_CASE("SynthGoldenAndStateTest: sync level labels, file value 7 timing, and index 9 round-trip",
           "[ws4][synth][sync]") {
 	juce::ScopedJuceInitialiser_GUI juceInit;
@@ -1663,9 +1704,9 @@ TEST_CASE("SynthGoldenAndStateTest: sync level labels, file value 7 timing, and 
 		int prevStep = -1;
 		int stepAdvances = 0;
 		bool firstBlock = true;
-		// Not the block that reaches past beat 8: the step on that beat is played there, on its own sample.
-		constexpr double kBeatsPerBlock = 64.0 / 44100.0 * 2.0;
-		while (ph.ppq + kBeatsPerBlock <= 8.0) {
+		// Stop at the last whole block before beat 8: the block that reaches past it also plays the step on it.
+		const double blockBeats = (64.0 / 44100.0) * (ph.bpm / 60.0);
+		while (ph.ppq + blockBeats <= 8.0) {
 			audio.clear();
 			juce::MidiBuffer midi;
 			if (firstBlock) {
@@ -1711,5 +1752,53 @@ TEST_CASE("SynthGoldenAndStateTest: sync level labels, file value 7 timing, and 
 		deluge::vst::SynthProcessor p;
 		REQUIRE(p.loadDelugeXmlPreset(arpSync10Xml, "Arp Sync 10 Fixture") == Error::NONE);
 		CHECK(static_cast<int>(std::llround(p.getApvts().getRawParameterValue("arp_sync")->load())) == 9);
+	}
+}
+
+TEST_CASE("SynthGoldenAndStateTest: saved projects keep their parameter IDs and state format", "[ws4][state][compat]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	deluge::vst::SynthProcessor proc;
+	requireParameterIdsKept(proc, "synth_parameter_ids.txt");
+	const auto root = requireStateRoot(proc, "delugeVstState");
+	CHECK(root->getChildByName("vstSettings") != nullptr);
+	CHECK(root->getChildByName("sound") != nullptr);
+}
+
+TEST_CASE("SynthGoldenAndStateTest: FM on the high-pass ladder keeps the sound centred", "[ws4][golden][hpf_fm]") {
+	juce::ScopedJuceInitialiser_GUI juceInit;
+	for (float freq : {0.0f, 0.2f}) {
+		for (float fm : {0.02f, 0.25f, 1.0f}) {
+			for (int note : {36, 60}) {
+				INFO("freq " << freq << " fm " << fm << " note " << note);
+				deluge::vst::SynthProcessor proc;
+				proc.prepareToPlay(44100.0, 64);
+				auto& apvts = proc.getApvts();
+				apvts.getParameter("hpf_freq")->setValueNotifyingHost(freq);
+				apvts.getParameter("hpf_morph")->setValueNotifyingHost(fm);
+				juce::AudioBuffer<float> audio(2, 64);
+				double sum = 0.0;
+				int samples = 0;
+				float peak = 0.0f;
+				for (int b = 0; b < 1400; ++b) {
+					juce::MidiBuffer midi;
+					if (b == 0) {
+						midi.addEvent(juce::MidiMessage::noteOn(1, note, static_cast<uint8_t>(100)), 0);
+					}
+					audio.clear();
+					proc.processBlock(audio, midi);
+					if (b >= 700) {
+						for (int i = 0; i < 64; ++i) {
+							sum += static_cast<double>(audio.getSample(0, i));
+							++samples;
+						}
+						peak = std::max(peak, audio.getMagnitude(0, 0, 64));
+					}
+				}
+				CHECK(std::abs(sum / samples) < 0.003);
+				CHECK(peak > 0.05f);
+				CHECK(peak < 0.5f);
+				proc.releaseResources();
+			}
+		}
 	}
 }

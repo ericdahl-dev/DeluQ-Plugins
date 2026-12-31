@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -23,13 +24,11 @@ constexpr int kNumBlocks = 8;
 
 struct InstanceHarness {
 	std::unique_ptr<deluge::vst::EngineContext> ctx;
-	Song song;
 	std::unique_ptr<deluge::vst::VstSound> sound;
 	ParamManagerForTimeline paramManager;
 
-	InstanceHarness() : ctx(std::make_unique<deluge::vst::EngineContext>()), song(ctx->song) {
+	InstanceHarness() : ctx(std::make_unique<deluge::vst::EngineContext>()) {
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 		sound = std::make_unique<deluge::vst::VstSound>();
 	}
 
@@ -37,14 +36,10 @@ struct InstanceHarness {
 		deluge::vst::ScopedEngineContext scope(*ctx);
 		sound->killAllVoices();
 		sound.reset();
-		if (currentSong == &song) {
-			currentSong = nullptr;
-		}
 	}
 
 	void init(int presetVariant) {
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 
 		REQUIRE(paramManager.setupWithPatching() == Error::NONE);
 		deluge::vst::VstSound::initParams(&paramManager);
@@ -85,7 +80,8 @@ struct InstanceHarness {
 
 		REQUIRE(paramManager.ensureExpressionParamSetExists());
 		deluge::vst::ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &paramManager);
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(), sound.get(),
+		                                                          nullptr, &paramManager);
 		paramManager.getPatchCableSet()->setupPatching(ms->addParamCollectionAndId(
 		    paramManager.getPatchCableSet(), paramManager.getPatchCableSetSummary(), 0));
 		sound->patcher.performInitialPatching(*sound, paramManager);
@@ -94,13 +90,13 @@ struct InstanceHarness {
 
 	std::vector<int32_t> renderSequence(int noteCode, int velocity) {
 		deluge::vst::ScopedEngineContext scope(*ctx);
-		currentSong = &song;
 
 		std::vector<int32_t> captured;
 		captured.reserve(static_cast<std::size_t>(kBlockSize * kNumBlocks * 2));
 
 		deluge::vst::ModelStackStorage msStorage;
-		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &song, sound.get(), nullptr, &paramManager);
+		auto* ms = setupModelStackWithThreeMainThingsButNoNoteRow(msStorage.raw(), &ctx->firmwareSong(), sound.get(),
+		                                                          nullptr, &paramManager);
 
 		constexpr std::array<int16_t, 3> zeroMpe{0, 0, 0};
 		sound->noteOn(ms, noteCode, zeroMpe.data(), 0, 0, 0, velocity, 16);
@@ -186,6 +182,38 @@ TEST_CASE("MultiInstanceIsolationTest: concurrent EngineContext + VstSound match
 	REQUIRE(threadedB == baselineB);
 }
 
+TEST_CASE("ScopedEngineContext sets and restores the active context and currentSong together", "[ws1][scope]") {
+	using namespace deluge::vst;
+	EngineContext a;
+	EngineContext b;
+	REQUIRE(&a.firmwareSong() != &b.firmwareSong());
+	REQUIRE(tryGetActiveContext() == nullptr);
+	REQUIRE(currentSong == nullptr);
+	{
+		ScopedEngineContext outer(a);
+		REQUIRE(tryGetActiveContext() == &a);
+		REQUIRE(currentSong == &a.firmwareSong());
+		{
+			ScopedEngineContext inner(b);
+			REQUIRE(tryGetActiveContext() == &b);
+			REQUIRE(currentSong == &b.firmwareSong());
+		}
+		REQUIRE(tryGetActiveContext() == &a);
+		REQUIRE(currentSong == &a.firmwareSong());
+
+		try {
+			ScopedEngineContext inner(b);
+			throw std::runtime_error("leave scope by exception");
+		}
+		catch (const std::runtime_error&) {
+		}
+		REQUIRE(tryGetActiveContext() == &a);
+		REQUIRE(currentSong == &a.firmwareSong());
+	}
+	REQUIRE(tryGetActiveContext() == nullptr);
+	REQUIRE(currentSong == nullptr);
+}
+
 TEST_CASE("RtAllocGuard traps allocations and deallocations in test harness", "[ws1][rt_trap]") {
 	deluge::vst::resetRtAllocViolationCounts();
 	{
@@ -202,10 +230,9 @@ TEST_CASE("RtAllocGuard traps allocations and deallocations in test harness", "[
 
 		if (deluge::vst::hasGlobalNewRtTrap()) {
 			std::vector<int> v(100, 42);
-			// Seen from outside, or Clang leaves the allocation out
-			static int* volatile seen;
-			seen = v.data();
-			REQUIRE(seen != nullptr);
+			// Escape the buffer so optimised builds cannot elide the allocation being counted.
+			int* volatile sink = v.data();
+			(void)sink;
 			REQUIRE(v.size() == 100);
 
 			void* a1 = ::operator new(128, std::align_val_t{64});

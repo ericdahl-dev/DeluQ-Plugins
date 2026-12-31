@@ -18,6 +18,7 @@
 #include <memory>
 #include <vector>
 
+class Song;
 class Sound;
 class Voice;
 class VoiceSample;
@@ -32,6 +33,7 @@ struct TransportState {
 	double sampleRate{44100.0};
 	double bpm{120.0};
 	double ppqPosition{0.0};
+	bool hasHostPpq{false}; // false when the host gave no beat position, so ppqPosition is stale
 	bool isPlaying{false};
 	uint32_t timePerInternalTick{918};
 	uint32_t timePerInternalTickInverse{0x80000000u / 918u};
@@ -106,11 +108,17 @@ public:
 	SongContext song{*this};
 	FirmwareVersion songFirmwareVersion{FirmwareVersion::current()};
 
+	/// The firmware-facing `Song` stand-in for this instance (`song` above is the state it forwards to).
+	[[nodiscard]] Song& firmwareSong() noexcept { return *firmwareSong_; }
+
 	// --- Non-fatal error telemetry ---
 	std::atomic<uint64_t> nonFatalErrorCount{0};
 	void recordError() noexcept { nonFatalErrorCount.fetch_add(1, std::memory_order_relaxed); }
 
 	void zeroGuardLanes() noexcept;
+
+private:
+	std::unique_ptr<Song> firmwareSong_;
 };
 
 void initImmutableTablesOnce() noexcept;
@@ -120,6 +128,8 @@ void popActiveContext(EngineContext* prev) noexcept;
 EngineContext* tryGetActiveContext() noexcept;
 EngineContext& getActiveContext();
 
+/// The one way to enter the engine on the current thread: makes `ctx` active and points the firmware's `currentSong`
+/// at `ctx.firmwareSong()`, restoring both previous values on every exit path. Scopes may nest.
 struct ScopedEngineContext {
 	explicit ScopedEngineContext(EngineContext& ctx) noexcept;
 	~ScopedEngineContext() noexcept;
@@ -127,7 +137,8 @@ struct ScopedEngineContext {
 	ScopedEngineContext& operator=(const ScopedEngineContext&) = delete;
 
 private:
-	EngineContext* prev_{nullptr};
+	EngineContext* prevContext_{nullptr};
+	Song* prevSong_{nullptr};
 };
 
 } // namespace deluge::vst
