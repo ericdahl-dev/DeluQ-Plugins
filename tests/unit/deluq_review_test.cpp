@@ -535,3 +535,45 @@ TEST_CASE("DeluQ: a string of M24's dies away, however long", "[deluq][audio][m2
 	CHECK(audio.loudest(late) < 0.5f * before);
 	plugin.releaseResources();
 }
+
+// ---- DeluQ's engine patch 0067
+
+TEST_CASE("DeluQ: a note of a hosted synth is a hit for the sidechain", "[deluq][audio][review]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	bool const wet = GENERATE(false, true);
+	INFO((wet ? "all of it sent to the reverb" : "no reverb"));
+	auto const heard = [&](bool cable) {
+		std::string sound(presets()[size_t(presetNamed("FM1-8P", "T17 SOUNDTRACK"))].xml);
+		auto const put = [&sound](std::string const& old, std::string const& next) {
+			REQUIRE(sound.find(old) != std::string::npos);
+			sound.replace(sound.find(old), old.size(), next);
+		};
+		put("polyphonic=", "sideChainSend=\"2147483647\" polyphonic=");
+		put("<unison", R"(<sidechain attack="327244" release="936" syncLevel="0" syncType="0" /><unison)");
+		if (wet) {
+			put(R"(reverbAmount="0x80000000")", R"(reverbAmount="0x7FFFFFFF")");
+		}
+		if (cable) {
+			put("</defaultParams>", R"(<patchCables><patchCable source="compressor" destination="volumePostReverbSend" amount="0x3FFFFFFF" /></patchCables></defaultParams>)");
+		}
+		SynthProcessor plugin;
+		load(plugin, "<delugeVstState version=\"1\" patchName=\"T17\">" + sound.substr(sound.find("<sound")) + "</delugeVstState>");
+		plugin.prepareToPlay(44100.0, 64);
+		Played audio;
+		juce::MidiBuffer midi;
+		midi.addEvent(on(57), 0);
+		run(plugin, audio, midi, 44100, 64);
+		size_t const hit = audio.audio.size();
+		midi.addEvent(juce::MidiMessage::noteOn(1, 81, juce::uint8(1)), 0);
+		run(plugin, audio, midi, 2048, 64);
+		std::vector<float> const before(audio.audio.begin() + long(hit) - 4096, audio.audio.begin() + long(hit));
+		std::vector<float> const after(audio.audio.begin() + long(hit) + 1024, audio.audio.end()); // past the latency and the attack
+		plugin.releaseResources();
+		return std::pair(Played{before}.loudest(), Played{after}.loudest());
+	};
+	auto const [before, after] = heard(true);
+	auto const [plainBefore, plainAfter] = heard(false);
+	CHECK(plainAfter > 0.01f);
+	CHECK(before > 0.9f * plainBefore); // the first note's dip is over
+	CHECK(after < 0.1f * plainAfter);
+}
