@@ -3,6 +3,8 @@
 #include "DeluqModel.h"
 #include "common/block_resampler.h"
 #include "dsp/stereo_sample.h"
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <span>
 
@@ -52,13 +54,48 @@ public:
 		left_ = kNone;
 		sounds_ = false;
 	}
-	/// Whether the event is kept for the next sound.
+	/// Audio stops or starts: nothing fades, sounds or waits.
+	void reset() {
+		end();
+		count_ = 0;
+	}
+	/// Whether the event is kept for the next sound. There is room for more than a player sends in 6 ms; past that notes that would start
+	/// are lost, but never what ends one.
 	bool keeps(Midi const& event) {
 		if (left_ == kNone) {
 			return false;
 		}
-		if (count_ < kept_.size()) {
+		int const type = event.status & 0xF0;
+		bool const isOn = type == 0x90 && event.data2 > 0, isOff = type == 0x80 || (type == 0x90 && event.data2 == 0);
+		if (!isOn && !isOff) { // of one controller the last value counts, until a note comes between
+			for (size_t i = count_; i > 0 && !isNote(kept_[i - 1]); i--) {
+				if (isSameController(kept_[i - 1], event)) {
+					remove(i - 1);
+					break;
+				}
+			}
+		}
+		if (count_ < kept_.size() - kForEnds) {
 			kept_[count_++] = event;
+			return true;
+		}
+		// Full. The next sound has no other notes than those kept here, so a note goes with its end
+		auto const drop = [&](auto const& which) {
+			for (size_t i = count_; i > 0; i--) {
+				if (which(kept_[i - 1])) {
+					remove(i - 1);
+				}
+			}
+		};
+		if (isOff) {
+			drop([&](Midi const& kept) { return isNote(kept) && kept.channel == event.channel && kept.data1 == event.data1; });
+		}
+		else if (type == 0xB0 && (event.data1 == 64 || event.data1 == 120 || event.data1 == 123)) { // the pedal and the two that end all
+			if (event.data1 != 64) {
+				drop([&](Midi const& kept) { return isNote(kept) && kept.channel == event.channel; });
+			}
+			drop([&](Midi const& kept) { return isSameController(kept, event); });
+			kept_[count_++] = event; // one of each for each channel: kForEnds
 		}
 		return true;
 	}
@@ -96,9 +133,20 @@ private:
 	static constexpr int kNone = -1;
 	static constexpr int kLength = 264; ///< samples at 44.1 kHz
 	static constexpr int64_t kSilence = 1 << 10;
+	static constexpr size_t kForEnds = 3 * 16;
+	static bool isNote(Midi const& event) { return (event.status & 0xF0) == 0x90 || (event.status & 0xF0) == 0x80; }
+	static bool isSameController(Midi const& a, Midi const& b) {
+		int const type = a.status & 0xF0;
+		return a.status == b.status && a.channel == b.channel && !isNote(a) && (type == 0xE0 || type == 0xD0 || a.data1 == b.data1);
+	}
+	void remove(size_t at) {
+		std::copy(kept_.begin() + std::ptrdiff_t(at) + 1, kept_.begin() + std::ptrdiff_t(count_), kept_.begin() + std::ptrdiff_t(at));
+		count_--;
+	}
+
 	int left_ = kNone;
 	bool sounds_ = false;
-	std::array<Midi, 64> kept_{};
+	std::array<Midi, 1024> kept_{};
 	size_t count_ = 0;
 };
 

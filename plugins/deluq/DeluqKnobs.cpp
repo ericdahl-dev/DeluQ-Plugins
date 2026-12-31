@@ -57,7 +57,7 @@ void Knob::show(float value) {
 void Knob::tell(bool always) {
 	float const value = getValue();
 	uint64_t const told = told_.load(std::memory_order_relaxed);
-	if (!always && value == nowOf(told)) {
+	if (hostHas_.exchange(value, std::memory_order_acq_rel) == value && !always) {
 		return;
 	}
 	if (value != nowOf(told)) {
@@ -68,21 +68,13 @@ void Knob::tell(bool always) {
 	sendValueChangedMessageToListeners(value);
 }
 
-void Knob::begin() {
-	held_.store(true, std::memory_order_relaxed);
-	beginChangeGesture();
-}
-void Knob::end() {
-	held_.store(false, std::memory_order_relaxed);
-	endChangeGesture();
-}
-
 bool Knob::movedByHost() const {
 	return hostMoved_.load(std::memory_order_acquire) && clockMs() - hostMovedAt_.load(std::memory_order_relaxed) < 1000;
 }
 
 void Knob::setValue(float value) {
 	value = value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f; // not a number: 0
+	hostHas_.store(value, std::memory_order_release);
 	uint64_t was = word_.load(std::memory_order_acquire);
 	bool byHost = false;
 	Word next;
@@ -183,12 +175,6 @@ Whose Knobs::whose() const {
 		all[i] = knobs_[i]->word().who;
 	}
 	return all;
-}
-
-void Knobs::tellAll() {
-	for (Knob* const knob : knobs_) {
-		knob->tell();
-	}
 }
 
 } // namespace deluq

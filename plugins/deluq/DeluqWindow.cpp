@@ -446,9 +446,18 @@ void Control::mouseDown(juce::MouseEvent const& e) {
 		showMenu();
 		return;
 	}
+	stale_ = false;
 	lastY_ = e.position.y;
 	value_ = shown_.place;
 	cell_ = map_ ? map_->now : cellOf(shown_.place, shown_.choices);
+}
+
+void Control::letSoundGo() {
+	stale_ = true;
+	if (std::exchange(dragging_, false)) {
+		window_.model.end(knob);
+		repaint();
+	}
 }
 
 void Control::startDrag() {
@@ -460,7 +469,7 @@ void Control::startDrag() {
 }
 
 void Control::mouseDrag(juce::MouseEvent const& e) {
-	if (shown_.idle || shown_.name.empty() || e.mods.isPopupMenu()) {
+	if (stale_ || shown_.idle || shown_.name.empty() || e.mods.isPopupMenu()) {
 		return;
 	}
 	float const up = e.mouseDownPosition.y - e.position.y;
@@ -513,7 +522,7 @@ void Control::mouseUp(juce::MouseEvent const& e) {
 		repaint();
 		return;
 	}
-	if (e.mods.isPopupMenu() || e.mouseWasDraggedSinceMouseDown() || shown_.idle || shown_.name.empty() || e.getNumberOfClicks() > 1) {
+	if (stale_ || e.mods.isPopupMenu() || e.mouseWasDraggedSinceMouseDown() || shown_.idle || shown_.name.empty() || e.getNumberOfClicks() > 1) {
 		return;
 	}
 	if (map_) {
@@ -579,6 +588,7 @@ void Overlay::open(Kind kind, bool byKeys) {
 	window_.settle();
 	kind_ = kind;
 	byKeys_ = byKeys;
+	sound_ = window_.model.changes();
 	rows_.clear();
 	own_ = false;
 	now_ = hot_ = -1;
@@ -718,6 +728,10 @@ void Overlay::choose(int row) {
 		return;
 	}
 	auto& model = window_.model;
+	if (hasTheWords() && kind_ != Kind::Sizes && sound_ != model.changes()) { // the host has loaded another one under it
+		close();
+		return;
+	}
 	switch (kind_) {
 	case Kind::Presets: {
 		int const preset = presetsOf(window_.synth()).first + row - own_;
@@ -735,8 +749,7 @@ void Overlay::choose(int row) {
 		break;
 	case Kind::Map:
 		close();
-		window_.moveModel(row);
-		window_.settle();
+		window_.act([&] { model.chooseModel(row); });
 		break;
 	case Kind::About:
 		if (row == 2) {
@@ -1047,6 +1060,12 @@ void Window::refresh() {
 		changes_ = changes;
 		map_ = model.asked().map();
 		cells_ = cellsOf(map_);
+		if (overlay_.kind() == Overlay::Kind::Presets || overlay_.kind() == Overlay::Kind::Map) {
+			overlay_.close(); // it is about the sound before
+		}
+		for (auto const& control : controls_) {
+			control->letSoundGo();
+		}
 		for (auto const& button : buttons_) {
 			button->repaint();
 		}

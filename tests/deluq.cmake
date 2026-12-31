@@ -5,6 +5,8 @@ add_executable(deluq_plugin_tests
     unit/deluq_plugin_test.cpp
     unit/deluq_knobs_test.cpp
     unit/deluq_put_back_test.cpp
+    unit/deluq_random_test.cpp
+    unit/deluq_review_test.cpp
     unit/deluq_window_test.cpp
     rt_safety/rt_global_new_trap.cpp
     ../plugins/deluq/DeluqAsked.cpp
