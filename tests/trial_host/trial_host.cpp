@@ -3,15 +3,19 @@
 //   trial_host synth <DelugeSynth.vst3> <rate> <block> <seconds> <one|threads> <preset.xml> <notes> <out.raw> [<preset> <notes> <out> ...]
 //   trial_host fx <DelugeFX.vst3> <rate> <block> <in.raw> <state.xml> <out.raw>
 //   trial_host version <DeluQ.vst3> <expected>
+//   trial_host latency <DeluQ.vst3> <preset.xml> [<tolerance ms>]
 // "threads" renders every instance on a thread of its own, all of them at once, as a host with several cores does.
 // block: a size, or several with commas between ("64,700,1"), which the blocks then have in turn.
 // notes: "tick length note velocity" a line, 96 ticks a beat; a tick may have a fraction. The transport runs from the first sample at
-// 120 BPM, or at PT_BPM. PT_SAVE names a file for the state the first instance would save in a set; it can be given as a preset.
+// 120 BPM, or at PT_BPM. "latency" loads the plugin fresh at each rate and block size, plays one note and prints the latency the plugin
+// reports next to the one measured (where the sound starts, onset.h); it fails where the two differ by more than the tolerance (2 ms). PT_SAVE names a file for the state the first instance would save in a set; it can be given as a preset.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
+#include "onset.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -102,6 +106,40 @@ std::unique_ptr<juce::AudioPluginInstance> load(juce::AudioPluginFormatManager& 
 	plugin->prepareToPlay(rate, block);
 	return plugin;
 }
+
+// One note at a known host sample, rendered by a fresh instance at `rate` in blocks of `block`; the sample where the sound starts, minus
+// the sample of the note: what a player waits. -1 if nothing sounded. The note is put on a boundary of the engine's 64-sample chunks.
+struct Measured {
+	int reported;
+	int64_t onset; // -1: silent
+};
+Measured measureLatency(juce::AudioPluginFormatManager& formats, char const* path, std::string const& state, double rate, int block,
+                        int64_t noteAt) {
+	auto plugin = load(formats, path, rate, block, state);
+	Head head;
+	plugin->setPlayHead(&head);
+	int64_t const frames = noteAt + (int64_t)(0.5 * rate);
+	std::vector<float> left, right;
+	juce::AudioBuffer<float> buffer(2, block);
+	juce::MidiBuffer midi;
+	for (int64_t at = 0; at < frames; at += block) {
+		midi.clear();
+		if (noteAt >= at && noteAt < at + block) {
+			midi.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8)127), (int)(noteAt - at));
+		}
+		head.seconds = (double)at / rate;
+		buffer.clear();
+		plugin->processBlock(buffer, midi);
+		left.insert(left.end(), buffer.getReadPointer(0), buffer.getReadPointer(0) + block);
+		right.insert(right.end(), buffer.getReadPointer(1), buffer.getReadPointer(1) + block);
+	}
+	Measured result{plugin->getLatencySamples(), deluq_latency::findOnset(left, right)};
+	if (result.onset >= 0) {
+		result.onset -= noteAt;
+	}
+	plugin->releaseResources();
+	return result;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -116,6 +154,31 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 		return 0;
+	}
+	if (mode == "latency" && (argc == 4 || argc == 5)) {
+		double const tolerance = argc == 5 ? std::atof(argv[4]) : 2.0;
+		std::string const state = slurp(argv[3]);
+		int failed = 0;
+		std::printf("%8s %6s | %22s | %22s | %22s\n", "rate", "block", "reported", "measured", "measured - reported");
+		for (double rate : {44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0}) {
+			for (int block : {64, 128, 512}) {
+				int64_t const noteAt = std::llround(64 * 200 * rate / 44100.0); // the 200th internal chunk
+				auto const m = measureLatency(formats, argv[2], state, rate, block, noteAt);
+				if (m.onset < 0) {
+					std::printf("%8.0f %6d | silent: the note made no sound\n", rate, block);
+					failed = 1;
+					continue;
+				}
+				double const diff = (double)(m.onset - m.reported) * 1000 / rate;
+				bool const bad = std::fabs(diff) > tolerance;
+				failed |= bad;
+				std::printf("%8.0f %6d | %6d smp %7.2f ms | %6lld smp %7.2f ms | %+6lld smp %+7.2f ms%s\n", rate, block, m.reported,
+				            m.reported * 1000 / rate, (long long)m.onset, (double)m.onset * 1000 / rate, (long long)(m.onset - m.reported),
+				            diff, bad ? "  <- more than the tolerance" : "");
+			}
+		}
+		std::printf("tolerance %.2f ms\n", tolerance);
+		return failed;
 	}
 	if (mode == "fx" && argc == 8) {
 		double const rate = std::atof(argv[3]);
