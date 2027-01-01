@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compares two builds of DeluQ sample by sample, for a change that must not be heard, such as a merge from the shared code's repo:
+# Compares two builds of DeluQ sample by sample, for a change that must not be heard, such as a correction from deluge-vst:
 # every preset that comes with it, with notes at uneven sample positions and blocks of uneven sizes, at 44.1, 48, 88.2 and 96 kHz;
 # a synced arpeggiator with one preset of each synth; the latency that is reported; and sets saved by the first, read by the second.
 # Both must be built by the same compiler: at rates other than 44.1 kHz the resampler's last bit depends on it.

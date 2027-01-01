@@ -4,6 +4,7 @@ add_library(deluge_vst_common STATIC
     param_bridge.cpp
     param_group_panel.cpp
     patch_cable_bridge.cpp
+    rate_converter.cpp
     transport_sync.cpp
     ui/arp_pattern_display.cpp
     ui/deluge_knob.cpp

@@ -1,14 +1,5 @@
 #include "common/block_resampler.h"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#endif
-#include <CDSPResampler.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -45,15 +36,6 @@ void BlockResampler::prepare(Mode mode, double hostSampleRate, int maxHostBlockS
 	chunkMidiScratch_.reserve(kMidiQueueCapacity);
 	sliceMidiScratch_.reserve(kMidiQueueCapacity);
 
-	downsamplerL_.reset();
-	downsamplerR_.reset();
-	upsamplerL_.reset();
-	upsamplerR_.reset();
-	r8bInScratchL_.clear();
-	r8bInScratchR_.clear();
-	r8bUpInScratchL_.clear();
-	r8bUpInScratchR_.clear();
-
 	if (!needsResampling_) {
 		reportedLatencySamples_ = kInternalBlockSize;
 		upWarmupInternal_ = 0;
@@ -66,31 +48,34 @@ void BlockResampler::prepare(Mode mode, double hostSampleRate, int maxHostBlockS
 		const int maxInternalNeeded = static_cast<int>(std::ceil(maxHostBlockSize_ * ratioDown)) + kInternalBlockSize * 2;
 		maxUpChunkSamples_ = std::max(kInternalBlockSize * 4, ((maxInternalNeeded + kInternalBlockSize - 1) / kInternalBlockSize) * kInternalBlockSize);
 
-		// ReqTransBand = 2.0% preserves >20 kHz passband flat with >180 dB stopband attenuation (CDSPResampler24).
-		upsamplerL_ = std::make_unique<r8b::CDSPResampler24>(kInternalSampleRate, hostSampleRate_, maxUpChunkSamples_, 2.0);
-		upsamplerR_ = std::make_unique<r8b::CDSPResampler24>(kInternalSampleRate, hostSampleRate_, maxUpChunkSamples_, 2.0);
-		r8bUpInScratchL_.assign(static_cast<std::size_t>(maxUpChunkSamples_), 0.0);
-		r8bUpInScratchR_.assign(static_cast<std::size_t>(maxUpChunkSamples_), 0.0);
+		upsampler_.prepare(kInternalSampleRate, hostSampleRate_, maxUpChunkSamples_);
 
 		downLatencyHost_ = 0;
+		int maxDownChunk = 0;
 		if (mode_ == Mode::FxStereoInOut) {
-			const int maxDownChunk = std::max(maxHostBlockSize_, 256);
-			downsamplerL_ = std::make_unique<r8b::CDSPResampler24>(hostSampleRate_, kInternalSampleRate, maxDownChunk, 2.0);
-			downsamplerR_ = std::make_unique<r8b::CDSPResampler24>(hostSampleRate_, kInternalSampleRate, maxDownChunk, 2.0);
-			r8bInScratchL_.assign(static_cast<std::size_t>(maxDownChunk), 0.0);
-			r8bInScratchR_.assign(static_cast<std::size_t>(maxDownChunk), 0.0);
-			downLatencyHost_ = downsamplerL_->getInLenBeforeOutStart();
+			maxDownChunk = std::max(maxHostBlockSize_, 256);
+			downsampler_.prepare(hostSampleRate_, kInternalSampleRate, maxDownChunk);
+			downLatencyHost_ = downsampler_.delayInInputSamples();
 		}
+		scratchL_.assign(static_cast<std::size_t>(std::max(maxUpChunkSamples_, maxDownChunk)), 0.0f);
+		scratchR_.assign(scratchL_.size(), 0.0f);
 
 		// Exact combined round-trip latency in host samples:
 		// - FxStereoInOut: downsampler delay + quantized chunk alignment + upsampler delay
 		// - SynthOutputOnly: upsampler is pre-primed with `upWarmupInternal_` zeros in reset()
 		//   so latency is those zeros plus 1 internal 64-sample chunk, both in host samples.
-		const int upInBeforeOut = upsamplerL_->getInLenBeforeOutStart();
+		const int upInBeforeOut = upsampler_.delayInInputSamples();
 		upWarmupInternal_ = upInBeforeOut;
 		const int internalChunkHost =
 		    static_cast<int>(std::ceil(static_cast<double>(kInternalBlockSize) * (hostSampleRate_ / kInternalSampleRate)));
-		if (mode_ == Mode::FxStereoInOut) {
+		if (mode_ == Mode::FxStereoInOut && upsampler_.isShortSinc()) {
+			// The longest wait for the downsampler, a full chunk and the upsampler, and their rounding
+			reportedLatencySamples_ =
+			    downLatencyHost_
+			    + static_cast<int>(std::ceil((kInternalBlockSize + upInBeforeOut) * (hostSampleRate_ / kInternalSampleRate)))
+			    + 1;
+		}
+		else if (mode_ == Mode::FxStereoInOut) {
 			const int upQuantizedSamples = ((upInBeforeOut + kInternalBlockSize - 1) / kInternalBlockSize) * kInternalBlockSize;
 			const int upDelayHost =
 			    static_cast<int>(std::ceil(static_cast<double>(upQuantizedSamples) * (hostSampleRate_ / kInternalSampleRate)));
@@ -128,18 +113,8 @@ void BlockResampler::reset() noexcept {
 		}
 	}
 	else {
-		if (downsamplerL_) {
-			downsamplerL_->clear();
-		}
-		if (downsamplerR_) {
-			downsamplerR_->clear();
-		}
-		if (upsamplerL_) {
-			upsamplerL_->clear();
-		}
-		if (upsamplerR_) {
-			upsamplerR_->clear();
-		}
+		downsampler_.clear();
+		upsampler_.clear();
 		// Pre-fill FX output ring with reportedLatencySamples_ zeros so popOutputRing never underflows
 		// while the downsampler -> 64-sample FIFO -> upsampler pipeline warms up.
 		// In SynthOutputOnly mode, pre-feed upWarmupInternal_ silent samples into the upsampler (so audio
@@ -151,23 +126,12 @@ void BlockResampler::reset() noexcept {
 			}
 		}
 		else {
-			if (upsamplerL_ && upsamplerR_ && upWarmupInternal_ > 0) {
-				int rem = upWarmupInternal_;
-				const int maxChunk = std::max(1, maxUpChunkSamples_);
-				std::fill(r8bUpInScratchL_.begin(), r8bUpInScratchL_.end(), 0.0);
-				std::fill(r8bUpInScratchR_.begin(), r8bUpInScratchR_.end(), 0.0);
-				while (rem > 0) {
-					const int n = std::min(rem, maxChunk);
-					double* outL = nullptr;
-					double* outR = nullptr;
-					const int gotL = upsamplerL_->process(r8bUpInScratchL_.data(), n, outL);
-					const int gotR = upsamplerR_->process(r8bUpInScratchR_.data(), n, outR);
-					const int got = std::min(gotL, gotR);
-					for (int i = 0; i < got; ++i) {
-						pushOutputRing(static_cast<float>(outL[i]), static_cast<float>(outR[i]));
-					}
-					rem -= n;
-				}
+			std::fill(scratchL_.begin(), scratchL_.end(), 0.0f);
+			std::fill(scratchR_.begin(), scratchR_.end(), 0.0f);
+			for (int rem = upWarmupInternal_; rem > 0;) {
+				const int n = std::min(rem, maxUpChunkSamples_);
+				upsampleToOutputRing(n);
+				rem -= n;
 			}
 			const int internalChunkHost = static_cast<int>(
 			    std::ceil(static_cast<double>(kInternalBlockSize) * (hostSampleRate_ / kInternalSampleRate)));
@@ -216,6 +180,13 @@ void BlockResampler::popOutputRing(float& l, float& r) noexcept {
 	r = outRingR_[outReadPos_];
 	outReadPos_ = (outReadPos_ + 1) & kRingMask;
 	--outCount_;
+}
+
+void BlockResampler::upsampleToOutputRing(int numSamples) {
+	const int numOut = upsampler_.process(scratchL_.data(), scratchR_.data(), numSamples);
+	for (int i = 0; i < numOut; ++i) {
+		pushOutputRing(upsampler_.left()[i], upsampler_.right()[i]);
+	}
 }
 
 void BlockResampler::runInternalChunk(InternalChunkCallback callback, void* userData) {
@@ -278,7 +249,7 @@ void BlockResampler::process(const float* inLeft, const float* inRight, float* o
 	}
 
 	// Slice host blocks exceeding maxHostBlockSize_ into sub-blocks <= maxHostBlockSize_
-	// so r8brain scratch buffers and ring capacities never overflow or stall. A host may announce more than the rings
+	// so scratch buffers and ring capacities never overflow or stall. A host may announce more than the rings
 	// hold for an offline render, so stay well below that too.
 	const int maxSlice = std::clamp(maxHostBlockSize_, 1, static_cast<int>(kRingCapacity / 4));
 	if (numHostSamples > maxSlice) {
@@ -405,24 +376,18 @@ void BlockResampler::processResampled(const float* inLeft, const float* inRight,
 	}
 
 	if (mode_ == Mode::FxStereoInOut) {
-		// Step 1: Downsample host input in slices <= r8bInScratchL_.size()
+		// Step 1: Downsample host input in slices the downsampler can take
 		int processed = 0;
-		const int maxChunk = static_cast<int>(r8bInScratchL_.size());
+		const int maxChunk = downsampler_.maxInputSamples();
 		while (processed < numHostSamples) {
 			const int n = std::min(maxChunk, numHostSamples - processed);
 			for (int i = 0; i < n; ++i) {
-				r8bInScratchL_[static_cast<std::size_t>(i)] =
-				    (inLeft != nullptr) ? static_cast<double>(inLeft[processed + i]) : 0.0;
-				r8bInScratchR_[static_cast<std::size_t>(i)] =
-				    (inRight != nullptr) ? static_cast<double>(inRight[processed + i]) : 0.0;
+				scratchL_[static_cast<std::size_t>(i)] = (inLeft != nullptr) ? inLeft[processed + i] : 0.0f;
+				scratchR_[static_cast<std::size_t>(i)] = (inRight != nullptr) ? inRight[processed + i] : 0.0f;
 			}
-			double* downL = nullptr;
-			double* downR = nullptr;
-			const int outLenL = downsamplerL_->process(r8bInScratchL_.data(), n, downL);
-			const int outLenR = downsamplerR_->process(r8bInScratchR_.data(), n, downR);
-			const int outLen = std::min(outLenL, outLenR);
+			const int outLen = downsampler_.process(scratchL_.data(), scratchR_.data(), n);
 			for (int i = 0; i < outLen; ++i) {
-				pushInputRing(static_cast<float>(downL[i]), static_cast<float>(downR[i]));
+				pushInputRing(downsampler_.left()[i], downsampler_.right()[i]);
 			}
 			processed += n;
 		}
@@ -442,21 +407,12 @@ void BlockResampler::processResampled(const float* inLeft, const float* inRight,
 				runInternalChunk(callback, userData);
 				const int base = c * kInternalBlockSize;
 				for (int k = 0; k < kInternalBlockSize; ++k) {
-					r8bUpInScratchL_[static_cast<std::size_t>(base + k)] =
-					    static_cast<double>(q31ToFloatClamped(internalOut_[k].l));
-					r8bUpInScratchR_[static_cast<std::size_t>(base + k)] =
-					    static_cast<double>(q31ToFloatClamped(internalOut_[k].r));
+					scratchL_[static_cast<std::size_t>(base + k)] = q31ToFloatClamped(internalOut_[k].l);
+					scratchR_[static_cast<std::size_t>(base + k)] = q31ToFloatClamped(internalOut_[k].r);
 				}
 			}
 
-			double* upL = nullptr;
-			double* upR = nullptr;
-			const int upOutL = upsamplerL_->process(r8bUpInScratchL_.data(), totalIn, upL);
-			const int upOutR = upsamplerR_->process(r8bUpInScratchR_.data(), totalIn, upR);
-			const int upOut = std::min(upOutL, upOutR);
-			for (int i = 0; i < upOut; ++i) {
-				pushOutputRing(static_cast<float>(upL[i]), static_cast<float>(upR[i]));
-			}
+			upsampleToOutputRing(totalIn);
 		}
 
 		for (int i = 0; i < numHostSamples; ++i) {
@@ -485,25 +441,16 @@ void BlockResampler::processResampled(const float* inLeft, const float* inRight,
 			runInternalChunk(callback, userData);
 			const int base = c * kInternalBlockSize;
 			for (int k = 0; k < kInternalBlockSize; ++k) {
-				r8bUpInScratchL_[static_cast<std::size_t>(base + k)] =
-				    static_cast<double>(q31ToFloatClamped(internalOut_[k].l));
-				r8bUpInScratchR_[static_cast<std::size_t>(base + k)] =
-				    static_cast<double>(q31ToFloatClamped(internalOut_[k].r));
+				scratchL_[static_cast<std::size_t>(base + k)] = q31ToFloatClamped(internalOut_[k].l);
+				scratchR_[static_cast<std::size_t>(base + k)] = q31ToFloatClamped(internalOut_[k].r);
 			}
 		}
 
-		double* upL = nullptr;
-		double* upR = nullptr;
-		const int upOutL = upsamplerL_->process(r8bUpInScratchL_.data(), totalIn, upL);
-		const int upOutR = upsamplerR_->process(r8bUpInScratchR_.data(), totalIn, upR);
-		const int upOut = std::min(upOutL, upOutR);
-		for (int i = 0; i < upOut; ++i) {
-			pushOutputRing(static_cast<float>(upL[i]), static_cast<float>(upR[i]));
-		}
+		upsampleToOutputRing(totalIn);
 	}
 
 	// Pre-fill FX output ring only up to what's needed; never pad if startup already ran
-	// (Note: r8brain downsampler + upsampler startup zeros are already covered by reportedLatencySamples_).
+	// (Note: downsampler + upsampler startup zeros are already covered by reportedLatencySamples_).
 	for (int i = 0; i < numHostSamples; ++i) {
 		float oL = 0.0f;
 		float oR = 0.0f;

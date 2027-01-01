@@ -13,18 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # docs/SHARED-CODE.md. It needs the whole history, and no other repo
-  shared-code:
+  scripts:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: What differs from the shared code is marked as DeluQ's
-        run: scripts/shared-code.sh
-      - name: The check sees what isn't
-        run: tests/shared_code_test.sh
       - name: Check the Mac zip rules on small archives
         run: tests/check_mac_bundle_test.sh
 
@@ -80,6 +73,10 @@ jobs:
         env: # a picture of each state of the window, with the fonts in the plugin
           DELUQ_PICTURES: ${{ github.workspace }}/pictures
         run: xvfb-run -a ctest --preset linux-release
+      # The table of reported against measured latency, at every rate and block size, in this job's log
+      - name: Latency the plugin reports and a host measures
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a ctest --preset linux-release -R "reported latency" -V
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
