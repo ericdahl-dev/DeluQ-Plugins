@@ -6,6 +6,7 @@
 set -eu
 if [ "${4:-}" = one ]; then
 	name=$(basename "$2" .XML)
+	case $name in *-neverrests) export PROOF_NEVER_RESTS=1 ;; esac
 	work=$(mktemp -d)
 	trap 'rm -r "$work"' EXIT
 	for turn in 1 2; do

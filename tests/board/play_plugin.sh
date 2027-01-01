@@ -7,6 +7,7 @@ host=$1 plugin=$2 sounds=$3 out=$4
 if [ "${5:-}" ]; then
 	name=$5
 	raw=$out/$name
+	case $name in *-neverrests) export PROOF_NEVER_RESTS=1 ;; esac
 	# Two bars at 120 BPM and a second, as play_board.sh, and a little more for the latency
 	"$host" synth "$plugin" 44100 512 5.1 one "$sounds/$name.preset" "$sounds/$name.notes" "$raw.raw" 2>"$raw.log"
 	"$host" synth "$plugin" 44100 64,700,1,333 5.1 one "$sounds/$name.preset" "$sounds/$name.notes" "$raw.uneven" 2>>"$raw.log"

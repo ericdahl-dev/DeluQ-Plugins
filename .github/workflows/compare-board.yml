@@ -65,6 +65,7 @@ jobs:
           restore-keys: ccache-linux-
       - name: Build
         run: |
+          python3 tests/board/proof.py engine/hosted
           cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON
           cmake --build --preset linux-release --target DeluQ_VST3 trial_host
       - name: Play
@@ -94,7 +95,7 @@ jobs:
         id: songs
         run: |
           python3 tests/board/sounds.py sounds
-          echo "hash=$(cat sounds/*.XML tests/board/play_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+          echo "hash=$(cat sounds/*.XML tests/board/proof.py tests/board/play_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
       # What a commit of DeluQ plays from a song never changes, so it is rendered once
       - name: The renders from an earlier run
         id: render
@@ -108,7 +109,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: program
-          key: board-program-${{ matrix.commit }}-${{ hashFiles('tests/board/build_board.sh') }}
+          key: board-program-${{ matrix.commit }}-${{ hashFiles('tests/board/build_board.sh', 'tests/board/proof.py') }}
       - uses: actions/checkout@v7
         if: steps.render.outputs.cache-hit != 'true'
         with:
@@ -145,6 +146,7 @@ jobs:
         id: build
         if: steps.render.outputs.cache-hit != 'true' && steps.program.outputs.cache-hit != 'true'
         run: |
+          python3 tests/board/proof.py deluq/deluge/hosted
           mkdir -p board-ccache program
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_MAXSIZE=1G \
             -v "$PWD/deluq:/src" -v "$PWD/board-ccache:/ccache" -v "$PWD/program:/program" -v "$PWD/tests/board:/board:ro" \

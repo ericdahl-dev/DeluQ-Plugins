@@ -39,7 +39,13 @@ def presets():
 
 
 def all_sounds():
-    return list(presets())
+    wanted = ("A02_SUB_BASS", "T01", "T05", "T09", "T10", "T15", "T16", "T22", "T23", "T24", "T25")
+    some = [one for one in presets() if one.name.startswith(wanted)]
+    for one in list(some):
+        some.append(Sound(f"{one.name}-neverrests", "The engine kept from resting on both sides", one.preset))
+        for notes in ("legato", "short-rests"):
+            some.append(Sound(f"{one.name}-{notes}", f"Notes: {notes}", one.preset, os.path.join(HERE, f"notes-{notes}.txt")))
+    return some
 
 
 def main(arguments):
