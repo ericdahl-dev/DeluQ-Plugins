@@ -24,9 +24,9 @@ def as_float(value):
 
 
 def sound(frames=3000, level=0.5):
-    """What an engine makes, before either side has rounded it: whole words, four bits up."""
+    """What an engine makes, times 16: the last 8 bits are 0."""
     return [
-        (int(level * 2**27 * math.sin(i / 9)) << 4, int(level * 2**27 * math.sin(i / 7)) << 4) for i in range(frames)
+        (int(level * 2**23 * math.sin(i / 9)) << 8, int(level * 2**23 * math.sin(i / 7)) << 8) for i in range(frames)
     ]
 
 
@@ -67,11 +67,12 @@ class Compare(Files):
         status, text = self.run_compare(self.plugin(sound()), self.board(sound()))
         self.assertEqual(status, compare.SAME, text)
 
-    def test_a_loud_sound_that_the_float_rounds_up_is_the_same(self):
-        loud = sound(level=0.95)
-        result = compare.judge(compare.read_raw(self.plugin(loud)), compare.read_wav(self.board(loud)), LATENCY, 3000)
-        self.assertEqual(result.differing, 0)
-        self.assertGreater(result.float_rounded, 0)
+    def test_a_difference_under_24_bits_is_one(self):
+        good = sound(level=0.01)
+        bad = list(good)
+        bad[500] = (bad[500][0] + 16, bad[500][1])
+        status, text = self.run_compare(self.plugin(bad), self.board(good))
+        self.assertEqual(status, compare.DIFFERS, text)
 
     def test_one_sample_changed_by_the_last_bit_is_seen(self):
         for quiet_or_loud in (0.01, 0.9):
@@ -81,6 +82,17 @@ class Compare(Files):
             status, text = self.run_compare(self.plugin(bad), self.board(good))
             self.assertEqual(status, compare.DIFFERS, text)
             self.assertIn("1234", text)
+
+    def test_the_bit_that_the_older_mix_cuts_is_told_from_any_other_difference(self):
+        board = [(left | 256, right) for left, right in sound()]  # odd at 24 bits
+        cut = [(left & ~511, right & ~511) for left, right in board]
+        status, text = self.run_compare(self.plugin(cut), self.board(board))
+        self.assertEqual(status, compare.LAST_BIT, text)
+        higher = list(cut)
+        higher[77] = (higher[77][0] + 512, higher[77][1])  # one step up where the cut goes down
+        status, text = self.run_compare(self.plugin(higher), self.board(board))
+        self.assertEqual(status, compare.DIFFERS, text)
+        self.assertIn("1, from 77 ", text)
 
     def test_a_shift_by_one_is_seen_and_named(self):
         good = sound()

@@ -5,26 +5,31 @@
   compare.py <plugin.raw> --latency <samples> --frames <count> --faults
       puts faults into that render on purpose and fails if one of them isn't seen
 
-Exit status: 0 the same, 1 they differ, 2 a render is broken (silent, too short, or not in the form expected).
+Exit status: 0 the same, 1 the same but for the bit named below, 2 they differ, 3 a render is broken (silent, too short, or not in
+the form expected).
 
 Nothing is scaled or moved to fit. These are the two differences between the files that the code accounts for:
 - Time: the plugin's sound comes later by the latency that it reports (--latency, from trial_host).
-- Words: deluq-bounce keeps the top 24 bits of a sample and cuts off the rest (track_wav.cpp, in24Bits()). trial_host writes
-  32 bits, but the plugin gives a host floats, which hold 24 bits from the first one that is set. A loud sample is so rounded
-  to a neighbor before it gets here, and may come out one higher when it is cut to 24 bits. Such a sample counts as the
-  same if, and only if, a word that the board would have cut to its value gives the plugin's float. They are counted.
+- Words: deluq-bounce writes 24 bits and cuts off the rest (track_wav.cpp, in24Bits()), and trial_host writes 32. Nothing is lost by
+  that here: both engines end a sound with its volume, which leaves at least 4 bits at 0, and times 16 that is 8. The plugin gives
+  a host floats, which hold 24 bits. So no rounding is done: a board's sample is its 24 bits with 8 zeros after them, and a
+  plugin's sample with anything else in those 8 counts as a difference.
 There is no gain between them: both are the track's sound times 16 (kDelugeSynthOutputScale in common/denormal_guard.h,
 kGainDoublings in DeluQ's track_tap.cpp).
+
+One more difference is known and counted apart. The last thing done to a sound is its volume. The engine in the plugin takes the top 32
+bits of the product and moves them up by 5 (ModControllableAudio::processReverbSendAndVolume()); DeluQ's keeps one bit more and
+moves them up by 4 (mixSound() in dsp/sound_output.h). Times 16, that bit is the last one of the 24. So where the board's sample is odd
+the plugin's is one lower, and where it is even they are the same. Anything else is a difference.
 """
 import argparse
 import array
 import math
-import struct
 import sys
 import wave
 from dataclasses import dataclass
 
-SAME, DIFFERS, BROKEN = 0, 1, 2
+SAME, LAST_BIT, DIFFERS, BROKEN = 0, 1, 2, 3
 RATE = 44100
 QUIETEST = 2**23 // 1000  # -60 dBFS: a render whose peak is under this is silent
 FURTHEST = 128  # samples to look for a shift in, each way
@@ -66,15 +71,6 @@ def write_wav(path, words):
         file.writeframes(b"".join(word.to_bytes(3, "little", signed=True) for word in words))
 
 
-def as_float(word):
-    return int(struct.unpack("f", struct.pack("f", word))[0])
-
-
-def rounded_by_the_float(word, board):
-    """Whether a 32-bit sample that the board cuts to this one reaches the host as this word. Its last four bits are 0."""
-    return as_float(board * 256) <= word <= as_float(board * 256 + 240)
-
-
 def decibels(ratio):
     return 20 * math.log10(ratio) if ratio > 0 else -math.inf
 
@@ -82,13 +78,18 @@ def decibels(ratio):
 @dataclass
 class Result:
     samples: int = 0
-    differing: int = 0
-    float_rounded: int = 0
+    differing: int = 0  # all of them
+    cut: int = 0  # of them, those that are one lower by the bit that the plugin's engine cuts
     first: int = -1  # frame
-    peak: float = -math.inf  # of the difference against the board's peak, dB
+    first_other: int = -1  # of those that the cut bit doesn't explain
+    peak: float = -math.inf  # of the difference, against the board's peak, dB
     rms: float = -math.inf  # the same of their RMS
     sound_peak: float = -math.inf  # the board's, dBFS
     hint: str = ""
+
+    @property
+    def others(self):
+        return self.differing - self.cut
 
 
 def judge(plugin, board, latency, frames):
@@ -104,21 +105,23 @@ def judge(plugin, board, latency, frames):
     power = sum(word * word for word in board)
     worst = total = 0
     for i, (word, other) in enumerate(zip(plugin, board)):
-        off = (word >> 8) - other
+        off = word - 256 * other
         if off == 0:
-            continue
-        if rounded_by_the_float(word, other):
-            result.float_rounded += 1
             continue
         if result.differing == 0:
             result.first = i // 2
         result.differing += 1
         worst = max(worst, abs(off))
         total += off * off
+        if off == -256 and other & 1:
+            result.cut += 1
+        elif result.first_other < 0:
+            result.first_other = i // 2
     result.sound_peak = decibels(loudest / 2**23)
     if result.differing:
-        result.peak = decibels(worst / loudest)
-        result.rms = decibels(math.sqrt(total / power))
+        result.peak = decibels(worst / loudest / 256)
+        result.rms = decibels(math.sqrt(total / power) / 256)
+    if result.others:
         result.hint = nearest(plugin, board, frames)
     return result
 
@@ -152,20 +155,27 @@ def nearest(plugin, board, frames):
 
 
 HEADER = (
-    "| Compared | Result | Samples that differ | First (frame, s) | Peak of difference | RMS of difference | Float rounding | Sound's peak |\n"
-    "|---|---|---|---|---|---|---|---|"
+    "| Compared | Result | Samples that differ | First (frame, s) | Peak of difference | RMS of difference | By the cut bit | Otherwise "
+    "| Sound's peak |\n|---|---|---|---|---|---|---|---|---|"
 )
 
 
+def at(frame):
+    return f"{frame} ({frame / RATE:.4f})"
+
+
 def row(name, result):
-    if not result.differing:
-        return (
-            f"| {name} | same | 0 of {result.samples} | | | | {result.float_rounded} | {result.sound_peak:.1f} dBFS |"
-        )
+    verdict, first, peak, rms = "same", "", "", ""
+    others = "0"
+    if result.differing:
+        verdict = "same but for the cut bit"
+        first, peak, rms = at(result.first), f"{result.peak:.1f} dB", f"{result.rms:.1f} dB"
+    if result.others:
+        verdict = f"**differs** (nearest: {result.hint})"
+        others = f"{result.others}, from {at(result.first_other)}"
     return (
-        f"| {name} | **differs** (nearest: {result.hint}) | {result.differing} of {result.samples} "
-        f"| {result.first} ({result.first / RATE:.4f}) | {result.peak:.1f} dB | {result.rms:.1f} dB "
-        f"| {result.float_rounded} | {result.sound_peak:.1f} dBFS |"
+        f"| {name} | {verdict} | {result.differing} of {result.samples} | {first} | {peak} | {rms} | {result.cut} | {others} "
+        f"| {result.sound_peak:.1f} dBFS |"
     )
 
 
@@ -177,7 +187,7 @@ def faults(plugin, latency, frames):
     changed[loudest] += 2 if changed[loudest] < 0 else -2
     last = max(i for i, word in enumerate(board) if word)
     small = array.array("i", board)
-    small[last] += 1
+    small[last] += 1 if small[last] & 1 else -1  # not the cut bit, whichever way it goes
     cases = (
         ("no fault", board, False),
         ("the loudest sample changed by two steps of 24 bits", changed, True),
@@ -187,7 +197,7 @@ def faults(plugin, latency, frames):
     )
     status = SAME
     for name, words, wanted in cases:
-        seen = judge(plugin, words, latency, frames).differing > 0
+        seen = judge(plugin, words, latency, frames).others > 0
         print(f"fault check, {name}: {'seen' if seen else 'not seen'}{'' if seen == wanted else ', WRONG'}")
         status = status if seen == wanted else BROKEN
     silence = array.array("i", bytes(4 * len(board)))
@@ -218,10 +228,10 @@ def main(arguments):
             return faults(plugin, options.latency, options.frames)
         result = judge(plugin, read_wav(options.board), options.latency, options.frames)
     except (Broken, OSError) as error:
-        print(f"| {options.name} | **BROKEN**: {error} | | | | | | |")
+        print(f"| {options.name} | **BROKEN**: {error} | | | | | | | |")
         return BROKEN
     print(row(options.name, result))
-    return DIFFERS if result.differing else SAME
+    return DIFFERS if result.others else LAST_BIT if result.cut else SAME
 
 
 if __name__ == "__main__":
