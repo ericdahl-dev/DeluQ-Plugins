@@ -94,7 +94,7 @@ jobs:
         id: songs
         run: |
           python3 tests/board/sounds.py sounds
-          echo "hash=$(cat sounds/*.XML tests/board/play_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+          echo "hash=$(cat sounds/*.XML tests/board/play_board.sh tests/board/itself.py tests/board/build_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
       # What a commit of DeluQ plays from a song never changes, so it is rendered once
       - name: The renders from an earlier run
         id: render
@@ -163,6 +163,7 @@ jobs:
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/program:/program:ro" -v "$PWD/tests/board:/board:ro" \
             -v "$PWD/sounds:/sounds:ro" -v "$PWD/played:/played" -w /tmp deluge-cross \
             sh /board/play_board.sh /program /sounds /played
+          python3 tests/board/itself.py played
       - uses: actions/upload-artifact@v4
         with:
           name: played-by-board-${{ matrix.name }}

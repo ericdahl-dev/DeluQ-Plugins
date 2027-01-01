@@ -190,7 +190,8 @@ def faults(plugin, latency, frames):
     changed[loudest] += 512 if changed[loudest] < 0 else -512
     last = max(i for i, word in enumerate(board) if word)
     small = array.array("i", board)
-    small[last] += 256 if small[last] & 256 else -256  # not the cut bit, whichever way it goes
+    # Not the cut bit, whichever way it goes; two steps up at the very bottom, which has no step below it
+    small[last] += 256 if small[last] & 256 else 512 if small[last] == -(2**31) else -256
     cases = (
         ("no fault", board, False),
         ("the loudest sample changed by two steps of 24 bits", changed, True),
