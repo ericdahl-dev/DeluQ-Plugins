@@ -1,36 +1,22 @@
 #!/bin/sh
-# Plays a song with the board's build of DeluQ, which runs here under qemu-user: cross-built for 32-bit ARM with the board's own
-# toolchain and options (DeluQ's cross/). Runs in DeluQ's deluge-cross image, with a checkout of DeluQ as the current folder.
-#   play_board.sh build                     builds deluq-bounce alone, as DeluQ's scripts/pc-suites.sh configures it
-#   play_board.sh play <SONG.XML> <folder>  the song's one track as <folder>/track.wav; exit 1 if two renders of it differ
+# Plays songs with the board's build of DeluQ (build_board.sh), which runs here under qemu-user. Runs in DeluQ's deluge-cross image.
+#   play_board.sh <folder with deluq-bounce and card.img> <folder with songs, *.XML> <folder for the renders>
+# A song becomes <name>.wav, the sound of its first track, and <name>.log. Each is rendered twice: where the two differ there
+# is a <name>.unsteady as well. A song that gives no sound has no .wav, which the comparison reports.
 set -eu
-build=deluge/build-armhf
-case $1 in
-build)
-	cmake -C cross/board-build.cmake -S deluge/tests -B $build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/cross/armhf.cmake" \
-		-DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DDELUGE_HOST_DEBUG_INFO=-g1 \
-		-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-	ninja -C $build deluq-bounce
-	ccache -s
-	;;
-play)
-	song=$2 out=$3
+if [ "${4:-}" = one ]; then
+	name=$(basename "$2" .XML)
 	work=$(mktemp -d)
 	trap 'rm -r "$work"' EXIT
-	# The card that DeluQ's own bounce tests play from
-	mkfs.fat -C -F 32 -n DELUGE "$work/card.img" 65536 >/dev/null
-	mcopy -s -i "$work/card.img" deluge/tests/unit/headless/card/* ::
-	mkdir -p "$out"
 	for turn in 1 2; do
 		# Two bars and a second more, as long as the plugin is played. Its own length would be as long as the clip
-		$build/unit/bounce/deluq-bounce --card "$work/card.img" --song-file "$song" --tracks "$work/$turn" --bars 2 --tail 1
-		ls -l "$work/$turn"
-		set -- "$work/$turn"/*.WAV
-		[ $# = 1 ] && [ -f "$1" ] || { echo "not one track, but $#" >&2; exit 1; }
-		cp "$1" "$work/$turn.wav"
+		"$1/deluq-bounce" --card "$1/card.img" --song-file "$2" --tracks "$work/$turn" --bars 2 --tail 1 --temp "$work" \
+			>>"$3/$name.log" 2>&1 || exit 0
 	done
-	cmp "$work/1.wav" "$work/2.wav"
-	cp "$work/1.wav" "$out/track.wav"
-	;;
-*) exit 2 ;;
-esac
+	cmp "$work/1/01 BOARD.WAV" "$work/2/01 BOARD.WAV" >>"$3/$name.log" 2>&1 || : >"$3/$name.unsteady"
+	mv "$work/1/01 BOARD.WAV" "$3/$name.wav"
+	exit 0
+fi
+mkdir -p "$3"
+find "$2" -name '*.XML' -print0 | xargs -0 -P "$(nproc)" -I {} sh "$0" "$1" {} "$3" one
+echo "$(find "$3" -name '*.wav' | wc -l) of $(find "$2" -name '*.XML' | wc -l) songs rendered"

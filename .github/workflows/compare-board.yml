@@ -1,7 +1,8 @@
-# Plays one preset and the same notes in two places and compares the samples (tests/board/compare.py): the built DeluQ.vst3, played by
-# a small host, and the board's own build of DeluQ, cross-built for 32-bit ARM and run under qemu-user, which renders a song with that
-# preset on its one track. DeluQ is built at two commits: the one that engine/hosted came from, and a later one. What differs from the
-# first comes from the older engine around the synths; what differs from the second only is newer in DeluQ.
+# Plays the same sounds (tests/board/sounds.py) in two places and compares the samples (tests/board/report.py): the built DeluQ.vst3, played
+# by a small host, and the board's own build of DeluQ, cross-built for 32-bit ARM and run under qemu-user, which renders a song with the sound
+# on its track. DeluQ is built at two commits: the one that engine/hosted came from, and a later one. What differs from the first comes from
+# the older engine around the synths; what differs from the second only is newer in DeluQ. A difference isn't a fault: the job fails when one
+# is not as tests/board/expected.txt has it. It leaves a new expected.txt among its artifacts.
 name: compare with the board
 
 on:
@@ -20,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PRESET: plugins/deluq/presets/A02 ACID.XML
-  NOTES: tests/board/notes.txt
+  ORIGIN: 03f5b16a4a21397f00f7dad0d707fae1d983d66b
+  NEWER: 69470ff0be1de68865eec09270593dc7d4aa4e4f
 
 jobs:
   scripts:
@@ -69,7 +70,8 @@ jobs:
       - name: Play
         run: |
           plugin=$(find build/linux-release/plugins/deluq -name DeluQ.vst3 -type d | head -1)
-          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" "$PRESET" "$NOTES" plugin
+          python3 tests/board/sounds.py sounds
+          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" sounds plugin
       - uses: actions/upload-artifact@v4
         with:
           name: played-by-plugin
@@ -81,26 +83,32 @@ jobs:
       matrix:
         include:
           - name: origin # where the plugin's engine/hosted came from
-            commit: 03f5b16a4a21397f00f7dad0d707fae1d983d66b
+            commit: 03f5b16a4a21397f00f7dad0d707fae1d983d66b # as ORIGIN above, which a matrix can't read
           - name: newer # DeluQ's master on January 1, 2027
-            commit: 69470ff0be1de68865eec09270593dc7d4aa4e4f
+            commit: 69470ff0be1de68865eec09270593dc7d4aa4e4f # as NEWER
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - name: The song
-        id: song
+      - name: The songs
+        id: songs
         run: |
-          mkdir played
-          python3 tests/board/make_song.py "$PRESET" "$NOTES" played/BOARD.XML
-          echo "hash=$(cat played/BOARD.XML tests/board/play_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
-      # What this commit of DeluQ plays from this song never changes, so it is rendered once
-      - name: Its render from an earlier run
+          python3 tests/board/sounds.py sounds
+          echo "hash=$(cat sounds/*.XML tests/board/play_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+      # What a commit of DeluQ plays from a song never changes, so it is rendered once
+      - name: The renders from an earlier run
         id: render
         uses: actions/cache@v6
         with:
           path: played
-          key: board-render-${{ matrix.commit }}-${{ steps.song.outputs.hash }}
+          key: board-render-${{ matrix.commit }}-${{ steps.songs.outputs.hash }}
+      - name: The program from an earlier run
+        id: program
+        if: steps.render.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: program
+          key: board-program-${{ matrix.commit }}-${{ hashFiles('tests/board/build_board.sh') }}
       - uses: actions/checkout@v7
         if: steps.render.outputs.cache-hit != 'true'
         with:
@@ -125,7 +133,7 @@ jobs:
         with:
           platforms: arm
       - name: Restore the compiler cache
-        if: steps.render.outputs.cache-hit != 'true'
+        if: steps.render.outputs.cache-hit != 'true' && steps.program.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v6
         with:
           path: board-ccache
@@ -135,14 +143,15 @@ jobs:
             ccache-board-
       - name: Build deluq-bounce for the board
         id: build
-        if: steps.render.outputs.cache-hit != 'true'
+        if: steps.render.outputs.cache-hit != 'true' && steps.program.outputs.cache-hit != 'true'
         run: |
-          mkdir -p board-ccache
+          mkdir -p board-ccache program
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_MAXSIZE=1G \
-            -v "$PWD/deluq:/src" -v "$PWD/board-ccache:/ccache" -v "$PWD/tests/board:/board:ro" -w /src deluge-cross \
-            sh /board/play_board.sh build
+            -v "$PWD/deluq:/src" -v "$PWD/board-ccache:/ccache" -v "$PWD/program:/program" -v "$PWD/tests/board:/board:ro" \
+            -w /src deluge-cross sh /board/build_board.sh /program
+      # After a failure only: a program that was built is kept itself
       - name: Save the compiler cache
-        if: always() && steps.build.outcome != 'skipped'
+        if: failure() && steps.build.outcome == 'failure'
         uses: actions/cache/save@v6
         with:
           path: board-ccache
@@ -150,8 +159,10 @@ jobs:
       - name: Play
         if: steps.render.outputs.cache-hit != 'true'
         run: |
-          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/deluq:/src" -v "$PWD/tests/board:/board:ro" \
-            -v "$PWD/played:/played" -w /src deluge-cross sh /board/play_board.sh play /played/BOARD.XML /played
+          mkdir -p played
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/program:/program:ro" -v "$PWD/tests/board:/board:ro" \
+            -v "$PWD/sounds:/sounds:ro" -v "$PWD/played:/played" -w /tmp deluge-cross \
+            sh /board/play_board.sh /program /sounds /played
       - uses: actions/upload-artifact@v4
         with:
           name: played-by-board-${{ matrix.name }}
@@ -167,25 +178,18 @@ jobs:
         with:
           pattern: played-by-*
           path: renders
-      - name: Faults put in on purpose are seen
-        run: |
-          python3 tests/board/compare.py renders/played-by-plugin/plugin.raw --latency "$(cat renders/played-by-plugin/latency.txt)" \
-            --frames 220500 --faults
       - name: Compare
         run: |
-          latency=$(cat renders/played-by-plugin/latency.txt)
-          worst=0
-          {
-            echo "### $(basename "$PRESET" .XML), 44.1 kHz, 120 BPM, compared at 24 bits"
-            echo
-            python3 -c 'import sys; sys.path.insert(0, "tests/board"); import compare; print(compare.HEADER)'
-          } >table.md
-          for side in origin newer; do
-            status=0
-            python3 tests/board/compare.py renders/played-by-plugin/plugin.raw "renders/played-by-board-$side/track.wav" \
-              --latency "$latency" --frames 220500 --name "the plugin, the board ($side)" >>table.md || status=$?
-            [ "$status" -le "$worst" ] || worst=$status
-          done
-          { echo; echo "Taken off the plugin's render: its latency of $latency samples. No gain, no rounding. The cut bit: see compare.py."; } >>table.md
-          tee -a "$GITHUB_STEP_SUMMARY" <table.md
-          [ "$worst" -le 1 ] # 1: nothing but the last bit, which the plugin's older engine cuts
+          status=0
+          python3 tests/board/report.py renders/played-by-plugin renders/played-by-board-origin renders/played-by-board-newer \
+            tests/board/expected.txt expected.txt >table.md || status=$?
+          cat table.md
+          head -c 1000000 table.md >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: compared
+          path: |
+            table.md
+            expected.txt

@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import wave
 import xml.etree.ElementTree as ET
 
@@ -14,6 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import compare  # noqa: E402
 import make_song  # noqa: E402
+import report  # noqa: E402
+import sounds  # noqa: E402
 
 PRESET = os.path.join(HERE, "..", "..", "plugins", "deluq", "presets", "A02 ACID.XML")
 LATENCY = 64
@@ -148,6 +151,48 @@ class Song(Files):
         for notes in ("1 16 36 80\n", "0 1 36 80\n", "0.5 16 36 80\n", "0 800 36 80\n", "0 32 36 80\n16 32 36 80\n", ""):
             with self.assertRaises(SystemExit, msg=notes):
                 self.make(notes)
+
+
+class Report(Files):
+    """Two sounds: one that is the same on both sides, and one that isn't on the newer board's."""
+
+    def setUp(self):
+        super().setUp()
+        for folder in ("p", "origin", "newer"):
+            os.mkdir(self.path(folder))
+        some = [sounds.Sound(name=name, title="t", preset="") for name in ("GOOD", "OTHER")]
+        for patch in (unittest.mock.patch.object(sounds, "all_sounds", lambda: some), unittest.mock.patch.object(report, "FRAMES", 3000)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        good = sound()
+        other = list(good)
+        other[40] = (other[40][0] + 1024, other[40][1])
+        for name in ("GOOD", "OTHER"):
+            os.rename(self.plugin(good), self.path(f"p/{name}.raw"))
+            with open(self.path(f"p/{name}.log"), "w", encoding="utf-8") as out:
+                out.write("instance 0: latency 64 samples, 1 s\n")
+            os.rename(self.board(good), self.path(f"origin/{name}.wav"))
+            os.rename(self.board(other if name == "OTHER" else good), self.path(f"newer/{name}.wav"))
+
+    def report(self, *more):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = report.main([self.path("p"), self.path("origin"), self.path("newer"), self.path("expected.txt"), *more])
+        return status, out.getvalue()
+
+    def test_a_known_difference_passes_and_a_change_of_it_does_not(self):
+        status, text = self.report(self.path("new.txt"))
+        self.assertEqual(status, 1, text)  # nothing is known yet
+        os.rename(self.path("new.txt"), self.path("expected.txt"))
+        status, text = self.report()
+        self.assertEqual(status, 0, text)
+        self.assertIn("origin: **2 the same, 0 the same but for the cut bit, 0 different**", text)
+        self.assertIn("newer: **1 the same, 0 the same but for the cut bit, 1 different**", text)
+        self.assertLess(text.index("| OTHER |"), text.index("| GOOD |"))
+        os.rename(self.path("newer/GOOD.wav"), self.path("newer/OTHER.wav"))  # now the same, and one is missing
+        status, text = self.report()
+        self.assertEqual(status, compare.BROKEN, text)
+        self.assertIn("now  OTHER newer same", text)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 SAME, LAST_BIT, DIFFERS, BROKEN = 0, 1, 2, 3
 RATE = 44100
-QUIETEST = 2**23 // 1000  # -60 dBFS: a render whose peak is under this is silent
+QUIETEST = 2**31 // 1000  # -60 dBFS: a render whose peak is under this is silent
 FURTHEST = 128  # samples to look for a shift in, each way
 
 
@@ -49,7 +49,7 @@ def read_raw(path):
 
 
 def read_wav(path):
-    """Interleaved 24-bit words, both sides of them also where the file has one."""
+    """Interleaved 32-bit words, whose last 8 bits are 0; both sides of them also where the file has one."""
     try:
         with wave.open(path, "rb") as file:
             form = (file.getframerate(), file.getsampwidth())
@@ -59,16 +59,15 @@ def read_wav(path):
         raise Broken(f"{path}: {error}") from error
     if form != (RATE, 3) or channels not in (1, 2):
         raise Broken(f"{path}: {form[0]} Hz, {8 * form[1]} bits, {channels} channels")
-    words = array.array("i", (int.from_bytes(data[i : i + 3], "little", signed=True) for i in range(0, len(data), 3)))
-    return words if channels == 2 else array.array("i", (w for word in words for w in (word, word)))
-
-
-def write_wav(path, words):
-    with wave.open(path, "wb") as file:
-        file.setnchannels(2)
-        file.setsampwidth(3)
-        file.setframerate(RATE)
-        file.writeframes(b"".join(word.to_bytes(3, "little", signed=True) for word in words))
+    wide = bytearray(len(data) // 3 * 4)
+    for byte in range(3):
+        wide[byte + 1 :: 4] = data[byte::3]
+    words = array.array("i", bytes(wide))
+    if channels == 2:
+        return words
+    both = array.array("i", bytes(8 * len(words)))
+    both[0::2] = both[1::2] = words
+    return both
 
 
 def decibels(ratio):
@@ -95,32 +94,33 @@ class Result:
 def judge(plugin, board, latency, frames):
     plugin = plugin[2 * latency : 2 * (latency + frames)]
     board = board[: 2 * frames]
-    for name, words, full in (("the plugin's", plugin, 2**31), ("the board's", board, 2**23)):
+    for name, words in (("the plugin's", plugin), ("the board's", board)):
         if len(words) < 2 * frames:
             raise Broken(f"{name} render is too short: {len(words) // 2} of {frames} frames")
-        if max(map(abs, words)) * 2**23 < QUIETEST * full:
+        if max(map(abs, words)) < QUIETEST:
             raise Broken(f"{name} render is silent")
-    result = Result(samples=2 * frames)
     loudest = max(map(abs, board))
+    result = Result(samples=2 * frames, sound_peak=decibels(loudest / 2**31))
+    if plugin == board:
+        return result
     power = sum(word * word for word in board)
     worst = total = 0
     for i, (word, other) in enumerate(zip(plugin, board)):
-        off = word - 256 * other
-        if off == 0:
+        if word == other:
             continue
+        off = word - other
         if result.differing == 0:
             result.first = i // 2
         result.differing += 1
         worst = max(worst, abs(off))
         total += off * off
-        if off == -256 and other & 1:
+        if off == -256 and other & 256:
             result.cut += 1
         elif result.first_other < 0:
             result.first_other = i // 2
-    result.sound_peak = decibels(loudest / 2**23)
     if result.differing:
-        result.peak = decibels(worst / loudest / 256)
-        result.rms = decibels(math.sqrt(total / power) / 256)
+        result.peak = decibels(worst / loudest)
+        result.rms = decibels(math.sqrt(total / power))
     if result.others:
         result.hint = nearest(plugin, board, frames)
     return result
@@ -145,7 +145,7 @@ def nearest(plugin, board, frames):
         both = sum(x * y for x, y in zip(here, there))
         alike = both / math.sqrt(own) / math.sqrt(power)
         if best is None or alike > best[0] + 1e-12:
-            best = (alike, shift, both / power / 256)
+            best = (alike, shift, both / power)
     if best is None or best[0] <= 0:
         return "no likeness found"
     alike, shift, gain = best
@@ -181,13 +181,16 @@ def row(name, result):
 
 def faults(plugin, latency, frames):
     """The render against itself, as the board would have written it: the same. And with a fault in it: not."""
-    board = array.array("i", (word >> 8 for word in plugin[2 * latency : 2 * (latency + frames)]))
+    plugin = array.array("i", (word >> 8 << 8 for word in plugin))
+    board = plugin[2 * latency : 2 * (latency + frames)]
+    if not any(board):
+        raise Broken("the plugin's render is silent")
     loudest = max(range(len(board)), key=lambda i: abs(board[i]))
     changed = array.array("i", board)
-    changed[loudest] += 2 if changed[loudest] < 0 else -2
+    changed[loudest] += 512 if changed[loudest] < 0 else -512
     last = max(i for i, word in enumerate(board) if word)
     small = array.array("i", board)
-    small[last] += 1 if small[last] & 1 else -1  # not the cut bit, whichever way it goes
+    small[last] += 256 if small[last] & 256 else -256  # not the cut bit, whichever way it goes
     cases = (
         ("no fault", board, False),
         ("the loudest sample changed by two steps of 24 bits", changed, True),

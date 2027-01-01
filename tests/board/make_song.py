@@ -57,22 +57,20 @@ def note_rows(notes):
     )
 
 
-def main(arguments):
-    if len(arguments) != 3:
-        sys.exit(__doc__)
-    with open(arguments[0], encoding="utf-8") as preset:
-        found = re.search(r"<sound\b(.*?)>(.*)</sound>", preset.read(), re.S)
+def song_of(preset, notes):
+    """The song's text, from the preset's and read_notes()'."""
+    found = re.search(r"<sound\b(.*?)>(.*)</sound>", preset, re.S)
     if not found:
-        sys.exit(f"{arguments[0]}: not a synth preset")
+        sys.exit("not a synth preset")
     attributes, inside = found.groups()
     if "<arpeggiator" in inside:
-        sys.exit(f"{arguments[0]}: it has an arpeggiator, which a song keeps in the clip")
+        sys.exit("the preset has an arpeggiator, which a song keeps in the clip")
     versions = re.findall(r'\b(?:firmwareVersion|earliestCompatibleFirmware)="[^"]*"', attributes)
     for version in versions:  # the song's own, which count for all that is in it
         attributes = attributes.replace(version, "")
     fraction = int(SAMPLES_PER_TICK % 1 * 2**32)
     fraction -= 2**32 if fraction >= 2**31 else 0
-    song = f"""<?xml version="1.0" encoding="UTF-8"?>
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
 <song
 	{" ".join(versions)}
 	previewNumPads="144"
@@ -111,12 +109,19 @@ def main(arguments):
 			length="{2 * BARS * BAR}"
 			section="0">
 			<noteRows>
-{note_rows(read_notes(arguments[1]))}
+{note_rows(notes)}
 			</noteRows>
 		</instrumentClip>
 	</sessionClips>
 </song>
 """
+
+
+def main(arguments):
+    if len(arguments) != 3:
+        sys.exit(__doc__)
+    with open(arguments[0], encoding="utf-8") as preset:
+        song = song_of(preset.read(), read_notes(arguments[1]))
     with open(arguments[2], "w", encoding="utf-8") as out:
         out.write(song)
 
