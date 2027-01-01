@@ -1,4 +1,4 @@
-# What tests DeluQ and only DeluQ: a file of its own, so that CMakeLists.txt beside it stays the shared code's.
+# What tests DeluQ and only DeluQ: a file of its own, beside the tests that came from deluge-vst in CMakeLists.txt.
 
 # DeluQ's plugin: the same sources with DELUQ_PLUGIN (../plugins/deluq)
 add_executable(deluq_plugin_tests

@@ -1,29 +1,35 @@
 # DeluQ Plugins
 
-An instrument plugin (VST3), and later effects, with the sounds of [DeluQ](https://github.com/ericdahl-dev/DeluQ), so that a song
-made on DeluQ can go on in a DAW with its notes and its sounds. DeluQ is the open source Deluge firmware's engine running
-headless on a small Linux board.
+DeluQ's six synths as an instrument plugin (VST3): FM1-8P, 303, MINI, DRUM, RXL and M24. With it a song made on
+[DeluQ](https://github.com/ericdahl-dev/DeluQ) can go on in a DAW with its notes and its sounds. DeluQ is the open source Deluge
+firmware's engine running headless on a small Linux board. Effects are to follow.
 
-**Early work.** There is no release yet. CI builds it for Linux and for Macs with Apple silicon, but it hasn't been loaded in a
-DAW. Names, parameters and saved state will change.
+**Early work.** There is no release yet. CI builds it for Linux and for Macs with Apple silicon. Test builds have been played in
+Ableton Live 12 on one Mac, and in no other DAW.
 
 ## What is here
 
-- A fork of [deluge-vst](https://github.com/wargoth/deluge-vst) by wargoth, from its commit `1f3504f4`, with its history. It holds
-  the engine of the Deluge firmware 1.3 in a [JUCE](https://juce.com) plugin. Its own readme is in
-  [docs/deluge-vst-readme.md](docs/deluge-vst-readme.md), with how to build and test.
-- The corrections of [Skeyelab/deluge-vst](https://github.com/Skeyelab/deluge-vst), where the code that both repos use is kept: notes
-  start on their own sample, a synced arpeggiator steps on the beat, the reverb returns at the firmware's level, and more. How
-  they are taken over is in [docs/SHARED-CODE.md](docs/SHARED-CODE.md).
 - **DeluQ**, the plugin (`plugins/deluq`): DeluQ's six synths, FM1-8P, 303, MINI, DRUM, RXL and M24, with their presets. One synth
   at a time in each. A host sees eight parameters, Knob 1 to Knob 8, which are the synth's eight live controls as on DeluQ; the
   text of a value says what it is ("CUTOFF 442 Hz"). The synths themselves are in `engine/hosted`, whose README has the rules for
   the eight under "Numbers for a host". Its window has a face for each synth; it is drawn without a screen by the tests, and
   `DELUQ_PICTURES=<folder>` with `deluq_plugin_tests "[window]"` writes a picture of each state.
 
+- What the synths play through: the engine of the Deluge firmware 1.3 (`engine/deluge`) and the code between it and the host
+  (`common`, `plugins/deluge_synth`), a [JUCE](https://juce.com) plugin.
+
+## Credits
+
+That engine in a plugin is the work of [@wargoth](https://github.com/wargoth): DeluQ Plugins is built on
+[deluge-vst](https://github.com/wargoth/deluge-vst), from its commit `1f3504f4`, and keeps its history. Many corrections come from
+[Skeyelab/deluge-vst](https://github.com/Skeyelab/deluge-vst): notes start on their own sample, a synced arpeggiator steps on the
+beat, the delay at 48 kHz is short, and more. deluge-vst and DeluQ Plugins are now separate projects. How a single correction is
+taken over from there is in [docs/CORRECTIONS.md](docs/CORRECTIONS.md), and deluge-vst's own readme is kept in
+[docs/deluge-vst-readme.md](docs/deluge-vst-readme.md).
+
 ## What is planned
 
-1. A build for Macs with Apple silicon that is known to work in a DAW, and a signed one.
+1. A signed build for Macs with Apple silicon.
 2. Full editing in the window, synth by synth. It has the eight knobs now.
 3. The song's reverb and HAZE as effects for return tracks.
 
@@ -43,7 +49,7 @@ expected on all machines (on Linux under `xvfb-run -a`).
 
 After a change that must not be heard, `tests/sounds/compare.sh` compares two builds over every preset, at four sample rates. CI does
 it for a pull request that touches the engine, `common` or the processor (compare sounds).
-With `-DDELUQ_BUILD_ORIGINALS=ON` the first command makes deluge-vst's own two plugins as well.
+With `-DDELUQ_BUILD_ORIGINALS=ON` the first command makes deluge-vst's own two plugins as well, as long as their code is here.
 
 ## License
 
