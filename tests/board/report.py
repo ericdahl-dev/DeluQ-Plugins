@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Compares all renders by the plugin (play_plugin.sh) with those by the board's build of DeluQ (play_board.sh) at two of its commits.
+"""Compares all renders by the plugin (play_plugin.sh) with those by the board's build of DeluQ (play_board.sh) at the commit that
+engine/hosted came from. SIDES may name more commits, each with a folder of its own, when DeluQ's synths have moved on.
 
-  report.py <plugin's folder> <origin's folder> <newer's folder> <expected.txt> [<file for the new figures>]
+  report.py <plugin's folder> <origin's folder> <expected.txt> [<file for the new figures>]
 
 Prints a table in Markdown. What differs is no fault by itself: the figures of every sound are kept in expected.txt, and the exit status is
 1 if a sound has others now, so that a change is seen. It is 3 if a render is silent, too short or missing, or if
@@ -21,7 +22,7 @@ import itself
 import sounds
 
 FRAMES = 220500  # two bars at 120 BPM and a second
-SIDES = ("origin", "newer")
+SIDES = ("origin",)
 KINDS = {
     "same": "the same",
     "cut-bit": "the same but for the cut bit",
@@ -31,9 +32,8 @@ KINDS = {
     "broken": "BROKEN",
 }
 ABOUT = """\
-# What tests/board/report.py found, to compare later runs with. Two lines a sound: the plugin against DeluQ's own build for the board at
+# What tests/board/report.py found, to compare later runs with. A line for each sound: the plugin against DeluQ's own build for the board at
 #   origin {origin}, where the plugin's engine/hosted came from
-#   newer  {newer}
 # sound, side, verdict, samples that differ, of them not by the cut bit, the first of those (frame), peak and RMS of the difference in dB
 # against the sound's, the largest RMS of the board's difference from itself (itself.py), and the start of the SHA-256 of the board's samples.
 # compare.py says what the cut bit is. "as-itself": different, by no more than the board differs from itself. "unsteady": the board plays it
@@ -143,10 +143,10 @@ def table(title, results):
 
 
 def main(arguments):
-    if len(arguments) not in (4, 5):
+    if len(arguments) - len(SIDES) not in (2, 3):
         sys.exit(__doc__)
-    plugin_folder, *board_folders = arguments[:3]
-    expected = arguments[3]
+    plugin_folder, *board_folders, expected = arguments[: len(SIDES) + 2]
+    new_figures = arguments[len(SIDES) + 2 :]
     everything = sounds.all_sounds()
     jobs = [(sound.name, plugin_folder, board_folders) for sound in everything]
     if len(jobs) < 4:
@@ -155,9 +155,9 @@ def main(arguments):
         with multiprocessing.Pool() as pool:
             results = dict(pool.map(judge, jobs, chunksize=1))
     found = [line(name, side, *one) for name, lines in results.items() for side, one in zip(SIDES, lines)]
-    if len(arguments) == 5:
+    if new_figures:
         commits = {side: os.environ.get(side.upper(), "?") for side in SIDES}
-        with open(arguments[4], "w", encoding="utf-8") as out:
+        with open(new_figures[0], "w", encoding="utf-8") as out:
             out.write(ABOUT.format(**commits) + "\n".join(found) + "\n")
     try:
         known = [text for text in read_log(expected).splitlines() if text and not text.startswith("#")]

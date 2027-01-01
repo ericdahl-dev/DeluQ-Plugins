@@ -242,14 +242,18 @@ bool A::read(Reader& reader, char const* tagName) {
 
 
 class Report(Files):
-    """Two sounds: one that is the same on both sides, and one that isn't on the newer board's."""
+    """Two sounds: one that is the same as on both boards, and one that isn't on the newer."""
 
     def setUp(self):
         super().setUp()
         for folder in ("p", "origin", "newer"):
             os.mkdir(self.path(folder))
         some = [sounds.Sound(name=name, title="t", preset="") for name in ("GOOD", "OTHER")]
-        for patch in (unittest.mock.patch.object(sounds, "all_sounds", lambda: some), unittest.mock.patch.object(report, "FRAMES", 3000)):
+        for patch in (
+            unittest.mock.patch.object(sounds, "all_sounds", lambda: some),
+            unittest.mock.patch.object(report, "FRAMES", 3000),
+            unittest.mock.patch.object(report, "SIDES", ("origin", "newer")),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         good = sound()
@@ -267,6 +271,20 @@ class Report(Files):
         with contextlib.redirect_stdout(out):
             status = report.main([self.path("p"), self.path("origin"), self.path("newer"), self.path("expected.txt"), *more])
         return status, out.getvalue()
+
+    def test_one_board_alone_can_be_compared(self):
+        for name in ("GOOD", "OTHER"):
+            with open(self.path(f"origin/{name}.itself"), "w", encoding="utf-8") as out:
+                out.write("again 0 -inf -inf\n")
+        with unittest.mock.patch.object(report, "SIDES", ("origin",)), contextlib.redirect_stdout(io.StringIO()) as out:
+            arguments = [self.path("p"), self.path("origin"), self.path("expected.txt")]
+            self.assertEqual(report.main([*arguments, self.path("new.txt")]), 1)
+            os.rename(self.path("new.txt"), self.path("expected.txt"))
+            self.assertEqual(report.main(arguments), 0)
+            self.assertRaises(SystemExit, report.main, arguments[:2])
+        self.assertIn("All as in expected.txt", out.getvalue())
+        self.assertEqual([line.split()[:3] for line in report.read_log(self.path("expected.txt")).splitlines() if line[0] != "#"],
+                         [["GOOD", "origin", "same"], ["OTHER", "origin", "same"]])
 
     def test_a_known_difference_passes_and_a_change_of_it_does_not(self):
         for side in ("origin", "newer"):
