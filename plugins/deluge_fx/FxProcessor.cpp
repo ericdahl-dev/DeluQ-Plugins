@@ -151,10 +151,10 @@ void FxProcessor::initializeNeutralFxState() {
 }
 
 void FxProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
-	std::lock_guard<std::mutex> stateLock(nonRtStateMutex_);
+	std::unique_lock<std::mutex> stateLock(nonRtStateMutex_);
 	const int maxBlock = std::max(1, samplesPerBlock);
 	resampler_.prepare(BlockResampler::Mode::FxStereoInOut, sampleRate, maxBlock);
-	setLatencySamples(resampler_.getLatencySamples());
+	const int latency = resampler_.getLatencySamples();
 	midiScratch_.reserve(BlockResampler::kMaxMidiEvents);
 
 	{
@@ -166,6 +166,10 @@ void FxProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
 	presetHandoff_.reclaim();
 
 	isPrepared_.store(true, std::memory_order_release);
+
+	// Last, and without the lock: this tells the host, which may save or stop the plugin before it returns
+	stateLock.unlock();
+	setLatencySamples(latency);
 }
 
 void FxProcessor::releaseResources() {

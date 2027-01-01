@@ -4,9 +4,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include "dsp/reverb/freeverb/freeverb.hpp"
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <catch2/generators/catch_generators.hpp>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <string>
 #include <thread>
@@ -569,4 +571,33 @@ TEST_CASE("SynthGoldenAndStateTest: Freeverb starts the same whatever its memory
 	CHECK(reverb->getRoomSize() == other.getRoomSize());
 	CHECK(reverb->getDamping() == other.getDamping());
 	reverb->~Freeverb();
+}
+
+// Live and others may ask for the state, or stop the plugin, as soon as they hear of a new delay
+TEST_CASE("SynthGoldenAndStateTest: a host can save while it is told of a new delay", "[ws4][state][latency]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	SynthProcessor plugin;
+	struct : juce::AudioProcessorListener {
+		void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override {}
+		void audioProcessorChanged(juce::AudioProcessor* p, ChangeDetails const& details) override {
+			if (!details.latencyChanged) {
+				return;
+			}
+			++times;
+			saving = std::async(std::launch::async, [p] {
+				juce::MemoryBlock project;
+				p->getStateInformation(project);
+			});
+			saved = saving.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+		}
+		std::future<void> saving; // on its own thread, so that a held lock fails the test and doesn't hang it
+		int times{0};
+		bool saved{false};
+	} host;
+	plugin.addListener(&host);
+	plugin.prepareToPlay(48000.0, 512); // starts out with the delay of 44.1 kHz
+	plugin.removeListener(&host);
+	CHECK(host.times == 1);
+	CHECK(host.saved);
+	plugin.releaseResources();
 }
