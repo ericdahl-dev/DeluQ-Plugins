@@ -480,6 +480,61 @@ TEST_CASE("DeluQ: the pedal held through a change of sound holds the next one's 
 
 // ---- What the wild session found: notes that never ended, cured in DeluQ (its pull request 390)
 
+TEST_CASE("DeluQ: what is let go in a bypassed or an empty block doesn't sound on", "[deluq][audio][review]") {
+	juce::ScopedJuceInitialiser_GUI const juceIsUp;
+	enum { Nothing, NoteOff, PedalUp, AllNotesOff };
+	bool const bypassed = GENERATE(false, true), fading = GENERATE(false, true);
+	int const end = GENERATE(int(Nothing), int(NoteOff), int(PedalUp), int(AllNotesOff));
+	double const rate = GENERATE(44100.0, 48000.0);
+	INFO((bypassed ? "bypassed" : "empty") << (fading ? ", while the last sound fades" : "") << ", end " << end << ", at " << rate);
+	SynthProcessor plugin;
+	auto& model = plugin.deluq().model;
+	model.choosePreset(presetNamed("M24", fading ? "M13 TWO SINES" : "M11 PIPES")); // PIPES sounds as long as it is held
+	plugin.prepareToPlay(rate, 64);
+	Played audio;
+	juce::MidiBuffer midi;
+	if (fading) {
+		midi.addEvent(on(45), 0);
+		run(plugin, audio, midi, 8192, 64);
+		midi.addEvent(juce::MidiMessage::noteOff(1, 45), 0);
+		model.choosePreset(presetNamed("M24", "M11 PIPES"));
+	}
+	if (end == PedalUp) {
+		midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 127), 0);
+	}
+	midi.addEvent(on(60), 1);
+	if (end == PedalUp) {
+		midi.addEvent(juce::MidiMessage::noteOff(1, 60), 2);
+	}
+	run(plugin, audio, midi, fading ? 64 : 20000, 64);
+	REQUIRE(audio.loudest() > 0.001f);
+
+	if (end != Nothing) {
+		midi.addEvent(end == NoteOff   ? juce::MidiMessage::noteOff(1, 60)
+		              : end == PedalUp ? juce::MidiMessage::controllerEvent(1, 64, 0)
+		                               : juce::MidiMessage::allNotesOff(1),
+		              0);
+	}
+	juce::AudioBuffer<float> block(2, bypassed ? 64 : 0);
+	if (bypassed) {
+		plugin.processBlockBypassed(block, midi);
+		CHECK(block.getMagnitude(0, 64) == 0.0f);
+	}
+	else {
+		plugin.processBlock(block, midi);
+	}
+	midi.clear();
+	run(plugin, audio, midi, 5 * 48000, 64);
+	float const last = audio.loudest(audio.audio.size() - 8820);
+	if (end == Nothing) {
+		CHECK(last > 0.001f); // held, it goes on: the silence below is the key's doing
+	}
+	else {
+		CHECK(last < 0.0001f);
+	}
+	plugin.releaseResources();
+}
+
 TEST_CASE("DeluQ: a key begun twice ends when it is let go of", "[deluq][audio][review]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const [synth, name] = GENERATE(table<std::string, std::string>(
