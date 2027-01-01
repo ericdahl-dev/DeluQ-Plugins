@@ -13,8 +13,6 @@ value there in the same way. A preset with an arpeggiator can't be given like th
 import re
 import sys
 
-import around
-
 SAMPLES_PER_TICK = 44100 * 60 / (120 * 96)  # 229.6875
 BAR = 4 * 96
 BARS = 2  # what is played; the clip is twice as long, so that its loop doesn't begin again
@@ -65,11 +63,8 @@ def song_of(preset, notes):
     if not found:
         sys.exit("not a synth preset")
     attributes, inside = found.groups()
-    # An arpeggiator is a preset's, but in a song it is the clip's
-    arpeggiators = "".join(re.findall(r"<arpeggiator\b[^>]*/>", inside))
-    inside = re.sub(r"\s*<arpeggiator\b[^>]*/>", "", inside)
     if "<arpeggiator" in inside:
-        sys.exit("the preset's arpeggiator isn't a tag without others in it")
+        sys.exit("the preset has an arpeggiator, which a song keeps in the clip")
     versions = re.findall(r'\b(?:firmwareVersion|earliestCompatibleFirmware)="[^"]*"', attributes)
     for version in versions:  # the song's own, which count for all that is in it
         attributes = attributes.replace(version, "")
@@ -113,7 +108,6 @@ def song_of(preset, notes):
 			isArmedForRecording="0"
 			length="{2 * BARS * BAR}"
 			section="0">
-			{around.for_a_clip(arpeggiators)}
 			<noteRows>
 {note_rows(notes)}
 			</noteRows>

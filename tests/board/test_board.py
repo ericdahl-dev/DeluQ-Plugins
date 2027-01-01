@@ -13,9 +13,7 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import around  # noqa: E402
 import compare  # noqa: E402
-import itself  # noqa: E402
 import make_song  # noqa: E402
 import report  # noqa: E402
 import sounds  # noqa: E402
@@ -155,36 +153,6 @@ class Song(Files):
                 self.make(notes)
 
 
-class Itself(Files):
-    def test_the_same_sound_later_is_no_difference(self):
-        late = sounds.LATER_SAMPLES
-        frames = sound(late + 2000)
-        os.rename(self.board(frames), self.path("A.wav"))
-        os.rename(self.board([(0, 0)] * late + frames), self.path("A+later.wav"))
-        other = list(frames)
-        other[9] = (other[9][0] + 256, other[9][1])
-        os.rename(self.board(other), self.path("A+window.wav"))
-        itself.write(self.path("A.wav"))
-        ways = itself.read(self.path("A.itself"))
-        self.assertEqual(ways["later"][0], 0)
-        self.assertEqual(ways["window"][0], 1)
-
-
-class Around(unittest.TestCase):
-    def test_an_arpeggiator_goes_into_the_clip(self):
-        preset = around.changed(around.PLAIN, tags=around.arpeggiator(6))
-        song = make_song.song_of(preset, [(0, 48, 60, 100)])
-        instrument, clip = song.split("<sessionClips>")
-        self.assertNotIn("<arpeggiator", instrument)
-        self.assertIn('syncLevel="5"', clip)
-
-    def test_every_sound_is_another(self):
-        everything = sounds.all_sounds()
-        self.assertEqual(len({one.name for one in everything}), len(everything))
-        around_it = [one.preset for one in everything if one.title == "What is around a synth"]
-        self.assertEqual(len(set(around_it)), len(around_it))
-
-
 class Report(Files):
     """Two sounds: one that is the same on both sides, and one that isn't on the newer board's."""
 
@@ -213,23 +181,14 @@ class Report(Files):
         return status, out.getvalue()
 
     def test_a_known_difference_passes_and_a_change_of_it_does_not(self):
-        for side in ("origin", "newer"):
-            for name in ("GOOD", "OTHER"):
-                with open(self.path(f"{side}/{name}.itself"), "w", encoding="utf-8") as out:
-                    out.write("later 0 -inf -inf\nwindow 0 -inf -inf\n")
         status, text = self.report(self.path("new.txt"))
         self.assertEqual(status, 1, text)  # nothing is known yet
         os.rename(self.path("new.txt"), self.path("expected.txt"))
         status, text = self.report()
         self.assertEqual(status, 0, text)
-        self.assertIn("origin: **2 the same, 0 the same but for the cut bit, 0 different by no more than the board from itself, 0 different**", text)
-        self.assertIn("newer: **1 the same, 0 the same but for the cut bit, 0 different by no more than the board from itself, 1 different**", text)
+        self.assertIn("origin: **2 the same, 0 the same but for the cut bit, 0 different**", text)
+        self.assertIn("newer: **1 the same, 0 the same but for the cut bit, 1 different**", text)
         self.assertLess(text.index("| OTHER |"), text.index("| GOOD |"))
-        with open(self.path("newer/OTHER.itself"), "w", encoding="utf-8") as out:
-            out.write("later 9 -3.0 -6.0\n")
-        status, text = self.report()
-        self.assertEqual(status, 1, text)
-        self.assertIn("now  OTHER newer as-itself", text)
         os.rename(self.path("newer/GOOD.wav"), self.path("newer/OTHER.wav"))  # now the same, and one is missing
         status, text = self.report()
         self.assertEqual(status, compare.BROKEN, text)
