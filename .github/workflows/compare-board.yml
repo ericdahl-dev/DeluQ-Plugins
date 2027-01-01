@@ -1,6 +1,7 @@
 # Plays the same sounds (tests/board/sounds.py) in two places and compares the samples (tests/board/report.py): the built DeluQ.vst3, played
 # by a small host, and the board's own build of DeluQ, cross-built for 32-bit ARM and run under qemu-user, which renders a song with the sound
-# on its track. DeluQ is built at two commits: the one that engine/hosted came from, and a later one. What differs from the first comes from
+# on its track. Sounds of the Deluge's own synths, which DeluQ.vst3 hasn't, go through deluge-vst's DelugeSynth.vst3 from the same engine.
+# DeluQ is built at two commits: the one that engine/hosted came from, and a later one. What differs from the first comes from
 # the older engine around the synths; what differs from the second only is newer in DeluQ. A difference isn't a fault: the job fails when one
 # is not as tests/board/expected.txt has it. It leaves a new expected.txt among its artifacts.
 name: compare with the board
@@ -66,12 +67,13 @@ jobs:
       - name: Build
         run: |
           cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON
-          cmake --build --preset linux-release --target DeluQ_VST3 trial_host
+          cmake --build --preset linux-release --target DeluQ_VST3 DelugeSynth_VST3 trial_host
       - name: Play
         run: |
           plugin=$(find build/linux-release/plugins/deluq -name DeluQ.vst3 -type d | head -1)
           python3 tests/board/sounds.py sounds
-          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" sounds plugin
+          original=$(find build/linux-release/plugins/deluge_synth -name DelugeSynth.vst3 -type d | head -1)
+          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" "$original" sounds plugin
       - uses: actions/upload-artifact@v4
         with:
           name: played-by-plugin
@@ -94,7 +96,7 @@ jobs:
         id: songs
         run: |
           python3 tests/board/sounds.py sounds
-          echo "hash=$(cat sounds/*.XML tests/board/play_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
+          echo "hash=$(cat sounds/*.XML tests/board/play_board.sh tests/board/itself.py tests/board/build_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
       # What a commit of DeluQ plays from a song never changes, so it is rendered once
       - name: The renders from an earlier run
         id: render
@@ -163,6 +165,7 @@ jobs:
           docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/program:/program:ro" -v "$PWD/tests/board:/board:ro" \
             -v "$PWD/sounds:/sounds:ro" -v "$PWD/played:/played" -w /tmp deluge-cross \
             sh /board/play_board.sh /program /sounds /played
+          python3 tests/board/itself.py played
       - uses: actions/upload-artifact@v4
         with:
           name: played-by-board-${{ matrix.name }}
@@ -178,7 +181,23 @@ jobs:
         with:
           pattern: played-by-*
           path: renders
+      # Its source alone, to read which settings it knows
+      - uses: actions/checkout@v7
+        with:
+          repository: ericdahl-dev/DeluQ
+          ref: ${{ env.NEWER }}
+          path: deluq
+          sparse-checkout: |
+            deluge/src/deluge
+            deluge/hosted
+      - name: Settings that the plugin ignores
+        run: |
+          status=0
+          python3 tests/board/ignored.py deluq tests/board/ignored.txt ignored.txt >ignored.md || status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" <ignored.md
+          exit "$status"
       - name: Compare
+        if: ${{ !cancelled() }}
         run: |
           status=0
           python3 tests/board/report.py renders/played-by-plugin renders/played-by-board-origin renders/played-by-board-newer \
@@ -193,3 +212,4 @@ jobs:
           path: |
             table.md
             expected.txt
+            ignored.txt
