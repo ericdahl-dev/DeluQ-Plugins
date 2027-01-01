@@ -8,7 +8,7 @@
 // block: a size, or several with commas between ("64,700,1"), which the blocks then have in turn.
 // notes: "tick length note velocity" a line, 96 ticks a beat; a tick may have a fraction. The transport runs from the first sample at
 // 120 BPM, or at PT_BPM. "latency" loads the plugin fresh at each rate and block size, plays one note and prints the latency the plugin
-// reports next to the one measured (where the sound starts, onset.h); it fails where the two differ by more than the tolerance (2 ms). PT_SAVE names a file for the state the first instance would save in a set; it can be given as a preset.
+// reports next to the one measured (where the sound starts, onset.h); it fails where the two differ by more than the tolerance (0.1 ms: the largest difference seen, at every rate, is 2 samples, 0.01 ms, the rounding of the resampler's delay). PT_SAVE names a file for the state the first instance would save in a set; it can be given as a preset.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
 #include "onset.h"
@@ -156,7 +156,7 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	if (mode == "latency" && (argc == 4 || argc == 5)) {
-		double const tolerance = argc == 5 ? std::atof(argv[4]) : 2.0;
+		double const tolerance = argc == 5 ? std::atof(argv[4]) : 0.1;
 		std::string const state = slurp(argv[3]);
 		int failed = 0;
 		std::printf("%8s %6s | %22s | %22s | %22s\n", "rate", "block", "reported", "measured", "measured - reported");
