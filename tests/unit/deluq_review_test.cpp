@@ -324,7 +324,11 @@ TEST_CASE("DeluQ: no lock is held while the host is told", "[deluq][saved][revie
 		explicit Saving(SynthProcessor& its) : plugin(its) { plugin.addListener(this); }
 		~Saving() override { plugin.removeListener(this); }
 		void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override { save(); }
-		void audioProcessorChanged(juce::AudioProcessor*, ChangeDetails const&) override {}
+		void audioProcessorChanged(juce::AudioProcessor*, ChangeDetails const& details) override {
+			if (details.latencyChanged) {
+				save();
+			}
+		}
 		void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int) override { save(); }
 		void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int) override { save(); }
 		void save() {
@@ -366,6 +370,9 @@ TEST_CASE("DeluQ: no lock is held while the host is told", "[deluq][saved][revie
 	check("let go");
 	model.chooseSynth(1);
 	check("a synth");
+	plugin.prepareToPlay(48000.0, 512); // starts out with the delay of 44.1 kHz
+	check("a new delay");
+	plugin.releaseResources();
 }
 
 // ---- 10: what the host has
