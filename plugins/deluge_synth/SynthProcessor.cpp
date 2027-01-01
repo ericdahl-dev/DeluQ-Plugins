@@ -327,7 +327,6 @@ void SynthProcessor::releaseResources() {
 	hasConsumedSideChainHit_ = false;
 	lastConsumedSideChainHitTime_ = 0;
 	resampler_.reset();
-	midiScratch_.clear();
 #if DELUQ_PLUGIN
 	deluq_.swap.reset();
 #endif
@@ -339,8 +338,26 @@ bool SynthProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
 	return out == juce::AudioChannelSet::stereo();
 }
 
-// Converts JUCE's MidiBuffer into the pre-reserved list of TimedMidiEvent, without allocating
-void SynthProcessor::takeMidi(const juce::MidiBuffer& midiMessages) {
+void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+	ScopedNoDenormalsGuard noDenormals;
+
+	const int numSamples = buffer.getNumSamples();
+	const int totalCh = buffer.getNumChannels();
+	for (int ch = 2; ch < totalCh; ++ch) {
+		buffer.clear(ch, 0, numSamples);
+	}
+	if (numSamples <= 0 || totalCh < 2) {
+		return;
+	}
+
+	// Update transport sync
+	TransportSync::syncFromPlayHead(getPlayHead(), ctx_->transport);
+	if (TransportSync::resyncChunkPosition(ctx_->transport, chunkPpqAccumulator_, wasTransportPlaying_)) {
+		lastArpSyncTick_ = -1;
+	}
+
+	// Convert JUCE MidiBuffer into stack/pre-reserved TimedMidiEvent list (zero RT allocations)
+	midiScratch_.clear();
 	for (const auto meta : midiMessages) {
 		const auto* raw = meta.data; // meta.getMessage() would copy, and allocate for a long SysEx
 		const int rawSize = meta.numBytes;
@@ -360,35 +377,6 @@ void SynthProcessor::takeMidi(const juce::MidiBuffer& midiMessages) {
 		if (BlockResampler::hasRoomFor(ev, midiScratch_.size())) {
 			midiScratch_.push_back(ev);
 		}
-	}
-}
-
-// JUCE's own version drops the MIDI, and a key that is let go meanwhile would sound on afterwards
-void SynthProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
-	processBlock(buffer, midiMessages);
-	buffer.clear();
-}
-
-void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
-	ScopedNoDenormalsGuard noDenormals;
-
-	const int numSamples = buffer.getNumSamples();
-	const int totalCh = buffer.getNumChannels();
-	for (int ch = 2; ch < totalCh; ++ch) {
-		buffer.clear(ch, 0, numSamples);
-	}
-	if (totalCh < 2) {
-		return;
-	}
-	takeMidi(midiMessages);
-	if (numSamples <= 0) {
-		return; // its MIDI waits for the next block, behind what the resampler still holds
-	}
-
-	// Update transport sync
-	TransportSync::syncFromPlayHead(getPlayHead(), ctx_->transport);
-	if (TransportSync::resyncChunkPosition(ctx_->transport, chunkPpqAccumulator_, wasTransportPlaying_)) {
-		lastArpSyncTick_ = -1;
 	}
 
 	float* outL = buffer.getWritePointer(0);
@@ -448,7 +436,6 @@ void SynthProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 		updateTailLengthEstimate();
 
 	}
-	midiScratch_.clear();
 
 	// Compute stereo peak for UI meters
 	float peakL = 0.0f;

@@ -84,8 +84,6 @@ public:
 	bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
 	void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
 	using juce::AudioProcessor::processBlock;
-	void processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
-	using juce::AudioProcessor::processBlockBypassed;
 
 	juce::AudioProcessorEditor* createEditor() override;
 	bool hasEditor() const override { return true; }
@@ -194,7 +192,6 @@ private:
 	                          std::span<const BlockResampler::TimedMidiEvent> chunkEvents);
 	/// The level the reverb comes back at, dipping with the sound's own sidechain.
 	int32_t renderReverbSidechain(int32_t sideChainHitPending, std::size_t numSamples);
-	void takeMidi(const juce::MidiBuffer& midiMessages);
 	void releaseKey(ModelStackWithThreeMainThings* ms, int note);
 	void handleMidiEvent(const BlockResampler::TimedMidiEvent& ev, ModelStackWithThreeMainThings* ms);
 	void applyPendingPresetOnAudioThread();
