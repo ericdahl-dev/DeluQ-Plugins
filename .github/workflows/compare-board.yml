@@ -179,7 +179,23 @@ jobs:
         with:
           pattern: played-by-*
           path: renders
+      # Its source alone, to read which settings it knows
+      - uses: actions/checkout@v7
+        with:
+          repository: ericdahl-dev/DeluQ
+          ref: ${{ env.NEWER }}
+          path: deluq
+          sparse-checkout: |
+            deluge/src/deluge
+            deluge/hosted
+      - name: Settings that the plugin ignores
+        run: |
+          status=0
+          python3 tests/board/ignored.py deluq tests/board/ignored.txt ignored.txt >ignored.md || status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" <ignored.md
+          exit "$status"
       - name: Compare
+        if: ${{ !cancelled() }}
         run: |
           status=0
           python3 tests/board/report.py renders/played-by-plugin renders/played-by-board-origin renders/played-by-board-newer \
@@ -194,3 +210,4 @@ jobs:
           path: |
             table.md
             expected.txt
+            ignored.txt

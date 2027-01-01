@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import around  # noqa: E402
 import compare  # noqa: E402
+import ignored  # noqa: E402
 import itself  # noqa: E402
 import make_song  # noqa: E402
 import report  # noqa: E402
@@ -190,6 +191,33 @@ class Around(unittest.TestCase):
         self.assertEqual(len({one.name for one in everything}), len(everything))
         around_it = [one.preset for one in everything if one.title == "What is around a synth"]
         self.assertEqual(len(set(around_it)), len(around_it))
+
+
+class Ignored(unittest.TestCase):
+    def test_finds_tags_with_what_they_are_inside_of(self):
+        text = """
+bool A::read(Reader& reader, char const* tagName) {
+	reader.match('{');
+	if (!strcmp(tagName, "one") || !strcmp(tagName, "other")) {
+		while (*(tagName = reader.next())) {
+			if (!strcmp(tagName, "in")) {
+				reader.exitTag("in");
+			}
+		}
+	}
+	else if (int32_t e = someTagIndex(tagName); e >= 0) {
+		if (!strcmp(tagName, "deep")) {
+		}
+	}
+	else if (!strcmp(tagName, "last")) {
+	}
+	seen = seen || strcmp(tagName, "no") == 0;
+}
+"""
+        self.assertEqual(
+            ignored.tags(text),
+            {"A::read/one", "A::read/other", "A::read/one|other/in", "A::read/<someTag>", "A::read/<someTag>/deep", "A::read/last"},
+        )
 
 
 class Report(Files):
