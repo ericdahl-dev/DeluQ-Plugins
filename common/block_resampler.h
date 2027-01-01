@@ -1,28 +1,24 @@
 #pragma once
 
 #include "common/denormal_guard.h"
+#include "common/rate_converter.h"
 #include "dsp/stereo_sample.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <vector>
 
-namespace r8b {
-class CDSPResampler24;
-}
-
 namespace deluge::vst {
 
-/// Fixed-chunk 44.1 kHz runner + preallocated r8brain-free-src resampler adapter.
+/// Fixed-chunk 44.1 kHz runner + preallocated sample rate converters.
 ///
 /// Design (§2.5 & D-7):
 /// - Internal DSP always runs at 44,100 Hz in exact 64-sample chunks (divisible by 4 for Argon/SIMDe).
 /// - At 44,100 Hz host rate: uses a preallocated ring FIFO reporting 64 samples latency, giving
 ///   bit-identical block-size invariance across any host block size (1..2048).
-/// - At non-44.1 kHz host rates (48 / 88.2 / 96 / 192 kHz, etc.): uses preallocated r8brain-free-src
-///   CDSPResampler24 instances (zero RT allocations) for hostSR -> 44.1 kHz (FX) and 44.1 kHz -> hostSR.
+/// - At non-44.1 kHz host rates (48 / 88.2 / 96 / 192 kHz, etc.): uses preallocated
+///   RateConverters (zero RT allocations) for hostSR -> 44.1 kHz (FX) and 44.1 kHz -> hostSR.
 ///   All internal buffers are preallocated in prepare() with capacity for maxHostBlockSize.
 class BlockResampler {
 public:
@@ -96,6 +92,7 @@ private:
 	void pushInputRing(float l, float r) noexcept;
 	void pushOutputRing(float l, float r) noexcept;
 	void popOutputRing(float& l, float& r) noexcept;
+	void upsampleToOutputRing(int numSamples); // from scratchL_ and scratchR_
 	void runInternalChunk(InternalChunkCallback callback, void* userData);
 
 	Mode mode_{Mode::SynthOutputOnly};
@@ -124,15 +121,10 @@ private:
 	alignas(64) std::array<StereoSample, kInternalBlockSize> internalIn_{};
 	alignas(64) std::array<StereoSample, kInternalBlockSize> internalOut_{};
 
-	// Preallocated r8brain-free-src resamplers & double scratch buffers
-	std::unique_ptr<r8b::CDSPResampler24> downsamplerL_;
-	std::unique_ptr<r8b::CDSPResampler24> downsamplerR_;
-	std::unique_ptr<r8b::CDSPResampler24> upsamplerL_;
-	std::unique_ptr<r8b::CDSPResampler24> upsamplerR_;
-	std::vector<double> r8bInScratchL_;
-	std::vector<double> r8bInScratchR_;
-	std::vector<double> r8bUpInScratchL_;
-	std::vector<double> r8bUpInScratchR_;
+	RateConverter downsampler_; // FxStereoInOut only
+	RateConverter upsampler_;
+	std::vector<float> scratchL_;
+	std::vector<float> scratchR_;
 	int maxUpChunkSamples_{0};
 	int upWarmupInternal_{0};
 	int downLatencyHost_{0};
