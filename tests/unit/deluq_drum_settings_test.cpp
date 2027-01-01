@@ -5,6 +5,7 @@
 #include <set>
 
 using namespace deluq_test;
+// Two sounds are compared in double brackets, or a failure would print every sample.
 
 namespace {
 /// D02 SNARE's 18 values, as every version of the record begins after its number.
@@ -68,12 +69,12 @@ TEST_CASE("DeluQ DRUM: a set and a preset keep the slope, the EQ and the width",
 		CHECK(recordIn(asSet) == record);
 		CHECK(recordIn(asPreset) == record);
 		auto const heard = played(plugin);
-		CHECK(heard != kick); // which a record that can't be read plays
+		CHECK((heard != kick)); // which a record that can't be read plays
 		SynthProcessor again;
 		load(again, asSet);
 		CHECK(recordIn(saved(again)) == record);
-		CHECK(played(again) == heard);
-		CHECK(playedFrom(asPreset) == heard);
+		CHECK((played(again) == heard));
+		CHECK((playedFrom(asPreset) == heard));
 		// A turned knob is saved beside the record, which stays
 		SynthProcessor turned, loaded;
 		load(turned, asSet);
@@ -82,8 +83,8 @@ TEST_CASE("DeluQ DRUM: a set and a preset keep the slope, the EQ and the width",
 		CHECK(recordIn(withKnob) == record);
 		load(loaded, withKnob);
 		auto const heardTurned = played(turned);
-		CHECK(heardTurned != heard);
-		CHECK(played(loaded) == heardTurned);
+		CHECK((heardTurned != heard));
+		CHECK((played(loaded) == heardTurned));
 	}
 }
 
@@ -95,14 +96,14 @@ TEST_CASE("DeluQ DRUM: a record of each version plays, and is saved as the oldes
 	};
 	auto const plain = recordOf("01", ""), click = recordOf("02", "50");
 	auto const snare = playedFromPreset("D02 SNARE"), clicked = playedFrom(presetWith(click));
-	CHECK(clicked != snare);
+	CHECK((clicked != snare));
 	for (auto const& [read, written] : {Version{plain, plain}, Version{recordOf("02", "00"), plain}, Version{recordOf("03", "0000404000"), plain},
 	                                    Version{click, click}, Version{recordOf("03", "5000404000"), click}}) {
 		INFO(read);
 		SynthProcessor plugin;
 		REQUIRE(plugin.loadDelugeXmlPreset(presetWith(read), "MINE") == Error::NONE);
 		CHECK(recordIn(saved(plugin)) == written);
-		CHECK(played(plugin) == (written == plain ? snare : clicked));
+		CHECK((played(plugin) == (written == plain ? snare : clicked)));
 	}
 }
 
