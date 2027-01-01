@@ -80,6 +80,10 @@ jobs:
         env: # a picture of each state of the window, with the fonts in the plugin
           DELUQ_PICTURES: ${{ github.workspace }}/pictures
         run: xvfb-run -a ctest --preset linux-release
+      # The table of reported against measured latency, at every rate and block size, in this job's log
+      - name: Latency the plugin reports and a host measures
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a ctest --preset linux-release -R "reported latency" -V
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
