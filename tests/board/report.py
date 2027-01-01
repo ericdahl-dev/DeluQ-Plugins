@@ -10,12 +10,14 @@ faults put into the plugin's renders on purpose aren't seen (compare.py).
 import contextlib
 import hashlib
 import io
+import math
 import multiprocessing
 import os
 import re
 import sys
 
 import compare
+import itself
 import sounds
 
 FRAMES = 220500  # two bars at 120 BPM and a second
@@ -25,7 +27,8 @@ ABOUT = """\
 #   origin {origin}, where the plugin's engine/hosted came from
 #   newer  {newer}
 # sound, side, verdict, samples that differ, of them not by the cut bit, the first of those (frame), peak and RMS of the difference in dB
-# against the sound's, and the start of the SHA-256 of the board's samples. compare.py says what the cut bit is.
+# against the sound's, the larger RMS of the board's difference from itself (itself.py), and the start of the SHA-256 of the board's samples.
+# compare.py says what the cut bit is. "as-itself": different, by no more than the board differs from itself.
 """
 
 
@@ -53,6 +56,7 @@ def judge(job):
             result = compare.judge(plugin, board, latency, FRAMES)
             if os.path.exists(os.path.join(folder, name + ".unsteady")):
                 result.hint = "the board plays it otherwise each time; " + result.hint
+            result.itself = itself.read(os.path.join(folder, name + ".itself"))
             lines.append((result, hashlib.sha256(board[: 2 * FRAMES].tobytes()).hexdigest()[:10]))
         except (compare.Broken, OSError) as error:
             lines.append((str(error), ""))
@@ -60,27 +64,37 @@ def judge(job):
 
 
 def verdict(result):
-    return "broken" if isinstance(result, str) else "differs" if result.others else "cut-bit" if result.cut else "same"
+    if isinstance(result, str):
+        return "broken"
+    if result.others:
+        return "as-itself" if result.rms <= own(result) else "differs"
+    return "cut-bit" if result.cut else "same"
+
+
+def own(result):
+    """The RMS of the board's difference from itself, in dB against the sound's."""
+    return max((rms for _, _, rms in result.itself.values()), default=-math.inf)
 
 
 def line(name, side, result, digest):
     """Of expected.txt."""
     words = [name, side, verdict(result)]
     if not isinstance(result, str):
-        words += [str(result.differing), str(result.others), str(result.first_other), f"{result.peak:.1f}", f"{result.rms:.1f}", digest]
+        words += [str(result.differing), str(result.others), str(result.first_other), f"{result.peak:.1f}", f"{result.rms:.1f}", f"{own(result):.1f}", digest]
     return " ".join(words)
 
 
 def cell(result):
     if isinstance(result, str):
-        return f"**broken**: {result} | | | |"
+        return f"**broken**: {result} | | | | |"
+    itself_by = f"{own(result):.1f}" if own(result) > -math.inf else "same"
     if not result.differing:
-        return "same | | | |"
+        return f"same | | | | | {itself_by}"
     if not result.others:
-        return f"cut bit | {result.differing / result.samples:.0%} | | {result.peak:.1f} | {result.rms:.1f}"
+        return f"cut bit | {result.differing / result.samples:.0%} | | {result.peak:.1f} | {result.rms:.1f} | {itself_by}"
     return (
-        f"**differs** ({result.hint}) | {result.differing / result.samples:.0%} | {compare.at(result.first_other)} "
-        f"| {result.peak:.1f} | {result.rms:.1f}"
+        f"{'as the board from itself' if verdict(result) == 'as-itself' else '**differs**'} ({result.hint}) | {result.differing / result.samples:.0%} | {compare.at(result.first_other)} "
+        f"| {result.peak:.1f} | {result.rms:.1f} | {itself_by}"
     )
 
 
@@ -88,8 +102,8 @@ def loudness(results):
     """How much a sound differs, for the order of the table: broken, then other differences by RMS, then the cut bit, then none."""
     order = []
     for result, _ in results:
-        kind = ("same", "cut-bit", "differs", "broken").index(verdict(result))
-        order.append((kind, result.rms if kind in (1, 2) else 0))
+        kind = ("same", "cut-bit", "as-itself", "differs", "broken").index(verdict(result))
+        order.append((kind, result.rms if kind in (1, 2, 3) else 0))
     return max(order)
 
 
@@ -100,10 +114,10 @@ def table(title, results):
         broken = kinds.count("broken")
         print(
             f"- {side}: **{kinds.count('same')} the same, {kinds.count('cut-bit')} the same but for the cut bit, "
-            f"{kinds.count('differs')} different**{f', {broken} BROKEN' if broken else ''}"
+            f"{kinds.count('as-itself')} different by no more than the board from itself, {kinds.count('differs')} different**{f', {broken} BROKEN' if broken else ''}"
         )
-    head = " | ".join(f"{side} | samples | first other (frame, s) | peak, dB | RMS, dB" for side in SIDES)
-    print(f"\n| Sound | {head} |\n|---|{'---|' * 5 * len(SIDES)}")
+    head = " | ".join(f"{side} | samples | first other (frame, s) | peak, dB | RMS, dB | the board from itself, RMS, dB" for side in SIDES)
+    print(f"\n| Sound | {head} |\n|---|{'---|' * 6 * len(SIDES)}")
     for name, lines in sorted(results.items(), key=lambda item: loudness(item[1]), reverse=True):
         print(f"| {name} | {' | '.join(cell(result) for result, _ in lines)} |")
     print()
