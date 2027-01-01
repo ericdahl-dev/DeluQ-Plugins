@@ -1,6 +1,7 @@
 # Plays the same sounds (tests/board/sounds.py) in two places and compares the samples (tests/board/report.py): the built DeluQ.vst3, played
 # by a small host, and the board's own build of DeluQ, cross-built for 32-bit ARM and run under qemu-user, which renders a song with the sound
-# on its track. DeluQ is built at two commits: the one that engine/hosted came from, and a later one. What differs from the first comes from
+# on its track. Sounds of the Deluge's own synths, which DeluQ.vst3 hasn't, go through deluge-vst's DelugeSynth.vst3 from the same engine.
+# DeluQ is built at two commits: the one that engine/hosted came from, and a later one. What differs from the first comes from
 # the older engine around the synths; what differs from the second only is newer in DeluQ. A difference isn't a fault: the job fails when one
 # is not as tests/board/expected.txt has it. It leaves a new expected.txt among its artifacts.
 name: compare with the board
@@ -66,12 +67,13 @@ jobs:
       - name: Build
         run: |
           cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON
-          cmake --build --preset linux-release --target DeluQ_VST3 trial_host
+          cmake --build --preset linux-release --target DeluQ_VST3 DelugeSynth_VST3 trial_host
       - name: Play
         run: |
           plugin=$(find build/linux-release/plugins/deluq -name DeluQ.vst3 -type d | head -1)
           python3 tests/board/sounds.py sounds
-          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" sounds plugin
+          original=$(find build/linux-release/plugins/deluge_synth -name DelugeSynth.vst3 -type d | head -1)
+          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" "$original" sounds plugin
       - uses: actions/upload-artifact@v4
         with:
           name: played-by-plugin

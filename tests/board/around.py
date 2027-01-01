@@ -2,8 +2,9 @@
 """One sound for each thing around a synth: plain sounds with one setting changed.
 
 A hosted synth has its own filter, envelopes and voices, so the Deluge's only act on the Deluge's own synths: PLAIN, a saw that starts at the
-same phase with each note, stands for those. What comes after the voices (effects, EQ, delay, compressor, pan, volume) is changed
-on a hosted synth, A02 ACID, which is the same on both sides, and the effects that the Deluge's synths use otherwise on PLAIN too.
+same phase with each note, stands for those. DeluQ the plugin has no such synths; play_plugin.sh says what plays them. What comes after the
+voices (effects, EQ, delay, compressor, pan, volume) is changed on a hosted synth, A02 ACID, which is the same on both sides, and the effects
+that the Deluge's synths use otherwise on PLAIN too.
 """
 import re
 
