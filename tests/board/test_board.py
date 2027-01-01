@@ -193,6 +193,27 @@ class Around(unittest.TestCase):
         self.assertEqual(len(set(around_it)), len(around_it))
 
 
+class DrumSettings(unittest.TestCase):
+    def test_a_record_keeps_the_presets_own_values_and_ends_with_the_four(self):
+        made = {one.name: one.preset for one in sounds.drum_settings()}
+        for name, base, *values in sounds.DRUM_SETTINGS:
+            old, new = (
+                bytes.fromhex(ET.fromstring(text).get("hostedRecord"))
+                for text in (sounds.read(os.path.join(sounds.PRESETS, f"{base}.XML")), made[f"drum-{name}"])
+            )
+            self.assertEqual((new[:5], len(new)), (b"DRUM\x03", 28), name)
+            self.assertEqual(new[5 : len(old)], old[5:], name)
+            self.assertEqual(list(new[24:]), values, name)
+            self.assertNotEqual(tuple(values), sounds.DRUM_PLAIN, name)
+
+    def test_each_of_the_four_is_changed_alone(self):
+        alone = {
+            tuple(value != plain for value, plain in zip(values, sounds.DRUM_PLAIN)) for _, _, *values in sounds.DRUM_SETTINGS
+        }
+        for one in range(4):
+            self.assertIn(tuple(index == one for index in range(4)), alone)
+
+
 class Ignored(unittest.TestCase):
     def test_finds_tags_with_what_they_are_inside_of(self):
         text = """
