@@ -1,0 +1,142 @@
+"""Tests of make_song.py and compare.py on small made files: python3 -m unittest discover -s tests/board"""
+import contextlib
+import io
+import math
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import wave
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import compare  # noqa: E402
+import make_song  # noqa: E402
+
+PRESET = os.path.join(HERE, "..", "..", "plugins", "deluq", "presets", "A02 ACID.XML")
+LATENCY = 64
+
+
+def as_float(value):
+    return int(struct.unpack("f", struct.pack("f", value))[0])
+
+
+def sound(frames=3000, level=0.5):
+    """What an engine makes, before either side has rounded it: whole words, four bits up."""
+    return [
+        (int(level * 2**27 * math.sin(i / 9)) << 4, int(level * 2**27 * math.sin(i / 7)) << 4) for i in range(frames)
+    ]
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def path(self, name):
+        return os.path.join(self.folder, name)
+
+    def plugin(self, frames, latency=LATENCY):
+        """As trial_host writes it: the latency's silence first, each sample as a float holds it."""
+        with open(self.path("plugin.raw"), "wb") as out:
+            for left, right in [(0, 0)] * latency + list(frames):
+                out.write(struct.pack("<ii", as_float(left), as_float(right)))
+        return self.path("plugin.raw")
+
+    def board(self, frames, channels=2):
+        """As deluq-bounce writes it: the top 24 bits."""
+        with wave.open(self.path("board.wav"), "wb") as out:
+            out.setnchannels(channels)
+            out.setsampwidth(3)
+            out.setframerate(44100)
+            out.writeframes(b"".join((v >> 8).to_bytes(3, "little", signed=True) for f in frames for v in f[:channels]))
+        return self.path("board.wav")
+
+    def run_compare(self, plugin, board, frames=3000):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = compare.main([plugin, board, "--latency", str(LATENCY), "--frames", str(frames), "--name", "x"])
+        return status, out.getvalue()
+
+
+class Compare(Files):
+    def test_the_same_sound_is_the_same(self):
+        status, text = self.run_compare(self.plugin(sound()), self.board(sound()))
+        self.assertEqual(status, compare.SAME, text)
+
+    def test_a_loud_sound_that_the_float_rounds_up_is_the_same(self):
+        loud = sound(level=0.95)
+        result = compare.judge(compare.read_raw(self.plugin(loud)), compare.read_wav(self.board(loud)), LATENCY, 3000)
+        self.assertEqual(result.differing, 0)
+        self.assertGreater(result.float_rounded, 0)
+
+    def test_one_sample_changed_by_the_last_bit_is_seen(self):
+        for quiet_or_loud in (0.01, 0.9):
+            good = sound(level=quiet_or_loud)
+            bad = list(good)
+            bad[1234] = (bad[1234][0], bad[1234][1] + 512)
+            status, text = self.run_compare(self.plugin(bad), self.board(good))
+            self.assertEqual(status, compare.DIFFERS, text)
+            self.assertIn("1234", text)
+
+    def test_a_shift_by_one_is_seen_and_named(self):
+        good = sound()
+        status, text = self.run_compare(self.plugin([(0, 0)] + good[:-1]), self.board(good))
+        self.assertEqual(status, compare.DIFFERS, text)
+        self.assertIn("1 later", text)
+
+    def test_a_gain_is_seen_and_named(self):
+        status, text = self.run_compare(self.plugin(sound(level=0.25)), self.board(sound()))
+        self.assertEqual(status, compare.DIFFERS, text)
+        self.assertIn("-6.02 dB", text)
+
+    def test_a_mono_file_is_both_sides(self):
+        mono = [(left, left) for left, _ in sound()]
+        status, text = self.run_compare(self.plugin(mono), self.board(mono, channels=1))
+        self.assertEqual(status, compare.SAME, text)
+
+    def test_silence_and_short_files_are_errors(self):
+        good, silent = sound(), [(0, 0)] * 3000
+        for plugin, board in ((silent, silent), (good, silent), (silent, good), (good[:2999], good), (good, good[:2999])):
+            status, text = self.run_compare(self.plugin(plugin), self.board(board))
+            self.assertEqual(status, compare.BROKEN, text)
+
+    def test_the_fault_check_sees_its_faults(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(compare.main([self.plugin(sound()), "--latency", "64", "--frames", "3000", "--faults"]), 0)
+
+
+class Song(Files):
+    def make(self, notes):
+        with open(self.path("notes.txt"), "w", encoding="utf-8") as out:
+            out.write(notes)
+        make_song.main([PRESET, self.path("notes.txt"), self.path("SONG.XML")])
+        return ET.parse(self.path("SONG.XML")).getroot()
+
+    def test_the_song_has_the_preset_and_the_notes(self):
+        song = self.make("0 48 36 80\n64 32 36 100\n112 64 48 127\n")
+        # 44100 * 60 / (120 * 96) = 229.6875 samples a tick
+        self.assertEqual(song.get("timePerTimerTick"), "229")
+        self.assertEqual((int(song.get("timerTickFraction")) % 2**32) / 2**32, 0.6875)
+        self.assertEqual(song.get("inputTickMagnitude"), "2")
+        preset = ET.parse(PRESET).getroot()
+        placed = song.find("instruments/sound")
+        self.assertEqual(placed.get("hostedRecord"), preset.get("hostedRecord"))
+        self.assertEqual(ET.tostring(placed.find("defaultParams")).split(), ET.tostring(preset.find("defaultParams")).split())
+        clip = song.find("sessionClips/instrumentClip")
+        self.assertEqual(clip.get("instrumentPresetName"), placed.get("presetName"))
+        self.assertIsNone(clip.find("soundParams"))
+        rows = {row.get("y"): row.get("noteData") for row in clip.iter("noteRow")}
+        self.assertEqual(rows, {"36": "0x" + "00000000000000305014" + "00000040000000206414", "48": "0x" + "00000070000000407F14"})
+
+    def test_notes_that_the_two_sides_would_put_on_other_samples_are_refused(self):
+        for notes in ("1 16 36 80\n", "0 1 36 80\n", "0.5 16 36 80\n", "0 800 36 80\n", "0 32 36 80\n16 32 36 80\n", ""):
+            with self.assertRaises(SystemExit, msg=notes):
+                self.make(notes)
+
+
+if __name__ == "__main__":
+    unittest.main()
