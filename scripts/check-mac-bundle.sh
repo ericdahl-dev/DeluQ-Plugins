@@ -93,7 +93,7 @@ PY
 }
 check DeluQ dev.ericdahl.deluq.plugin LICENSE NOTICE.md M24-MIT.txt OFL-Barlow.txt OFL-ChakraPetch.txt OFL-Jost.txt OFL-Saira.txt \
 	M24-stmlib.txt RXL-LICENSE.txt RXL-NOTICE.md 303-LICENSE.txt FM1-8P-LICENSE.txt
-check 'DeluQ Space' dev.ericdahl.deluq.space LICENSE NOTICE.md HAZE-MIT.txt HAZE-stmlib.txt
+check 'DeluQ FX' dev.ericdahl.deluq.fx LICENSE NOTICE.md HAZE-MIT.txt HAZE-stmlib.txt
 [ "$failed" = 0 ] || exit 1
 
 if [ "$system" = Darwin ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -104,5 +104,5 @@ if [ "$system" = Darwin ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 fi
 if [ "${2:-}" = --pluginval ]; then
 	"$here/pluginval.sh" "$folder/DeluQ.vst3"
-	"$here/pluginval.sh" "$folder/DeluQ Space.vst3"
+	"$here/pluginval.sh" "$folder/DeluQ FX.vst3"
 fi

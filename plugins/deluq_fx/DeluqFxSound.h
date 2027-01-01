@@ -1,4 +1,4 @@
-// DeluQ Space's sound, at 44.1 kHz: what is sent goes through the song's reverb or through HAZE, and only what they give back comes out.
+// DeluQ FX's sound, at 44.1 kHz: what is sent goes through the song's reverb or through HAZE, and only what they give back comes out.
 #pragma once
 #include "dsp/reverb/reverb.hpp"
 #include "dsp/stereo_sample.h"
@@ -7,7 +7,7 @@
 #include <optional>
 #include <span>
 
-namespace deluq::space {
+namespace deluq::fx {
 
 enum class Effect { reverb, haze };
 
@@ -53,4 +53,4 @@ private:
 	std::array<hazelib::FloatFrame, kMostFrames> frames_{};
 };
 
-} // namespace deluq::space
+} // namespace deluq::fx

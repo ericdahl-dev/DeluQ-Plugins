@@ -1,5 +1,5 @@
-// DeluQ Space, as a host uses it: what a return track gets back is the song's reverb or HAZE, at every rate, and a saved set has it again.
-#include "SpaceProcessor.h"
+// DeluQ FX, as a host uses it: what a return track gets back is the song's reverb or HAZE, at every rate, and a saved set has it again.
+#include "DeluqFxProcessor.h"
 #include "haze/haze_texture.h"
 #include "common/denormal_guard.h"
 #include "host_shim/memory_shim.h"
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-using deluq::space::SpaceProcessor;
+using deluq::fx::DeluqFxProcessor;
 using hosted::haze::Control;
 using hosted::haze::Mode;
 
@@ -112,9 +112,9 @@ void load(juce::AudioProcessor& plugin, std::string const& state) {
 } // namespace
 
 // A host stores automation by these numbers, and a value as a place between the least and the most. A line may only be added at the end.
-TEST_CASE("DeluQ Space: its parameters keep their numbers, order and steps", "[space]") {
+TEST_CASE("DeluQ FX: its parameters keep their numbers, order and steps", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin;
+	DeluqFxProcessor plugin;
 	std::string list;
 	for (auto* const its : plugin.getParameters()) {
 		auto const& one = *dynamic_cast<juce::RangedAudioParameter*>(its);
@@ -152,9 +152,9 @@ TEST_CASE("DeluQ Space: its parameters keep their numbers, order and steps", "[s
 )");
 }
 
-TEST_CASE("DeluQ Space: what a value says can be typed in", "[space]") {
+TEST_CASE("DeluQ FX: what a value says can be typed in", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin;
+	DeluqFxProcessor plugin;
 	for (auto* const its : plugin.getParameters()) {
 		INFO(its->getName(100));
 		for (int step = 0; step <= 50; step++) {
@@ -175,7 +175,7 @@ TEST_CASE("DeluQ Space: what a value says can be typed in", "[space]") {
 }
 
 // deluge_fx's reverbReturn was measured against the engine: its level is the song's.
-TEST_CASE("DeluQ Space: the reverb is the song's, in all three models", "[space]") {
+TEST_CASE("DeluQ FX: the reverb is the song's, in all three models", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const in = noise(0.25f);
 	for (int model = 0; model < 3; model++) {
@@ -194,7 +194,7 @@ TEST_CASE("DeluQ Space: the reverb is the song's, in all three models", "[space]
 		reverb->setAttribute("lpf", 0.625);
 		load(engine, root->toString().toStdString());
 
-		SpaceProcessor plugin;
+		DeluqFxProcessor plugin;
 		set(plugin, "Reverb Model", float(model));
 		set(plugin, "Reverb Room", 0.5f);
 		set(plugin, "Reverb Damping", 0.25f);
@@ -208,7 +208,7 @@ TEST_CASE("DeluQ Space: the reverb is the song's, in all three models", "[space]
 	}
 }
 
-TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[space]") {
+TEST_CASE("DeluQ FX: HAZE is the engine's own, in both modes and frozen", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const in = noise(0.5f, 2064 * 64);
 	// The engine's gets it as a host's rate converter hands it on, in whole numbers. HAZE's memory has 16 bits: the last bit of one sample
@@ -240,7 +240,7 @@ TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[s
 				texture->render(&handedOn[at], &expected[at], 64);
 			}
 
-			SpaceProcessor plugin;
+			DeluqFxProcessor plugin;
 			plugin.setPlayHead(&head);
 			set(plugin, "Effect", 1);
 			set(plugin, "HAZE Mode", float(mode));
@@ -270,14 +270,14 @@ TEST_CASE("DeluQ Space: HAZE is the engine's own, in both modes and frozen", "[s
 	}
 }
 
-TEST_CASE("DeluQ Space: an echo is in time with the host, later by what the plugin reports, at every rate", "[space]") {
+TEST_CASE("DeluQ FX: an echo is in time with the host, later by what the plugin reports, at every rate", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Head head;
 	head.bpm = 100;
 	for (double const rate : {44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0}) {
 		for (int const block : {32, 64, 100, 512, 4096}) {
 			INFO(rate << " Hz, blocks of " << block);
-			SpaceProcessor plugin;
+			DeluqFxProcessor plugin;
 			plugin.setPlayHead(&head);
 			set(plugin, "Effect", 1);
 			set(plugin, "HAZE Mode", 1);
@@ -306,10 +306,10 @@ TEST_CASE("DeluQ Space: an echo is in time with the host, later by what the plug
 	}
 }
 
-TEST_CASE("DeluQ Space: the reverb is as loud and as long at every rate", "[space]") {
+TEST_CASE("DeluQ FX: the reverb is as loud and as long at every rate", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const levels = [](double rate) {
-		SpaceProcessor plugin;
+		DeluqFxProcessor plugin;
 		Heard in(size_t(rate * 2));
 		for (size_t i = 0; i < size_t(rate / 2); i++) {
 			double const t = double(i) / rate;
@@ -332,19 +332,19 @@ TEST_CASE("DeluQ Space: the reverb is as loud and as long at every rate", "[spac
 }
 
 // Many tracks add up on a return, and a DAW doesn't cut what is over full scale there.
-TEST_CASE("DeluQ Space: a return that is over full scale isn't cut", "[space]") {
+TEST_CASE("DeluQ FX: a return that is over full scale isn't cut", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin;
+	DeluqFxProcessor plugin;
 	auto const quiet = played(plugin, noise(0.25f));
 	auto const loud = played(plugin, times(noise(0.25f), 16));
 	CHECK(under(loud, times(quiet, 16)) < -80);
 }
 
-TEST_CASE("DeluQ Space: nothing of what is sent comes out as it was", "[space]") {
+TEST_CASE("DeluQ FX: nothing of what is sent comes out as it was", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	for (int effect = 0; effect < 2; effect++) {
 		INFO(effect);
-		SpaceProcessor plugin;
+		DeluqFxProcessor plugin;
 		set(plugin, "Effect", float(effect));
 		set(plugin, "HAZE Mode", 1);
 		set(plugin, "Reverb Model", 0); // the other two answer at once, with what their diffusers let through
@@ -357,15 +357,15 @@ TEST_CASE("DeluQ Space: nothing of what is sent comes out as it was", "[space]")
 		}
 		CHECK(energy(heard) > 0.00001);
 	}
-	SpaceProcessor off;
+	DeluqFxProcessor off;
 	set(off, "Effect", 1);
 	set(off, "Grain Return", 0);
 	CHECK(energy(played(off, noise(0.5f))) == 0);
 }
 
-TEST_CASE("DeluQ Space: a change of effect or model goes through silence, not a click", "[space]") {
+TEST_CASE("DeluQ FX: a change of effect or model goes through silence, not a click", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin;
+	DeluqFxProcessor plugin;
 	plugin.prepareToPlay(44100, 64);
 	juce::MidiBuffer midi;
 	juce::AudioBuffer<float> audio(2, 64);
@@ -399,9 +399,9 @@ TEST_CASE("DeluQ Space: a change of effect or model goes through silence, not a 
 	}
 }
 
-TEST_CASE("DeluQ Space: a saved set has every value again", "[space]") {
+TEST_CASE("DeluQ FX: a saved set has every value again", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin, other;
+	DeluqFxProcessor plugin, other;
 	std::mt19937 random(3);
 	std::uniform_real_distribution<float> place(0, 1);
 	for (int time = 0; time < 50; time++) {
@@ -421,17 +421,17 @@ TEST_CASE("DeluQ Space: a saved set has every value again", "[space]") {
 }
 
 // This text is one that sets hold. It, and what a song's file has, must be read by every later version.
-TEST_CASE("DeluQ Space: it reads the song's own two elements", "[space]") {
+TEST_CASE("DeluQ FX: it reads the song's own two elements", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin;
+	DeluqFxProcessor plugin;
 	load(plugin, R"(<?xml version="1.0" encoding="UTF-8"?>
-<deluqSpace version="1" effect="1">
+<deluqFx version="1" effect="1">
 	<reverb roomSize="1073741824" dampening="0" width="2147483647" hpf="536870912" lpf="1610612736" pan="0" model="2">
 		<compressor attack="327244" release="936" volume="-21474836" shape="-601295438" syncLevel="5" />
 	</reverb>
 	<deluqHaze mode="1" spread="40" position0="10" size0="20" pitch0="-12" density0="40" smooth0="50" feedback0="60" reverb0="70" return0="0"
 		position1="3" size1="4" pitch1="7" density1="9" smooth1="80" feedback1="11" reverb1="12" return1="55" />
-</deluqSpace>)");
+</deluqFx>)");
 	auto const says = [&](char const* name) { return parameter(plugin, name).getCurrentValueAsText().toStdString(); };
 	CHECK(says("Effect") == "HAZE");
 	CHECK(says("Reverb Model") == "3 DIGITAL");
@@ -451,12 +451,12 @@ TEST_CASE("DeluQ Space: it reads the song's own two elements", "[space]") {
 	CHECK(says("Echo Return") == "+6 dB");
 
 	auto const before = stateOf(plugin);
-	for (char const* const damaged : {"", "no text", "<deluqSpace", "<deluqSpace version=\"1\" effect=\"1\"><reverb model=\"2\"/>", "<song><reverb model=\"1\"/></song>", "\xff\xfe\x00\x01"}) {
+	for (char const* const damaged : {"", "no text", "<deluqFx", "<deluqFx version=\"1\" effect=\"1\"><reverb model=\"2\"/>", "<song><reverb model=\"1\"/></song>", "\xff\xfe\x00\x01"}) {
 		load(plugin, damaged);
 		CHECK(stateOf(plugin) == before);
 	}
 	// A later version's, with what this one doesn't know and values it doesn't have
-	load(plugin, R"(<deluqSpace version="9" effect="7" more="1"><reverb model="9" roomSize="-5"/><new/><deluqHaze mode="4" pitch0="99" return1="-3"/></deluqSpace>)");
+	load(plugin, R"(<deluqFx version="9" effect="7" more="1"><reverb model="9" roomSize="-5"/><new/><deluqHaze mode="4" pitch0="99" return1="-3"/></deluqFx>)");
 	CHECK(says("Effect") == "REVERB");
 	CHECK(says("Reverb Model") == "1 CLASSIC");
 	CHECK(says("Reverb Room") == "0 of 50");
@@ -467,7 +467,7 @@ TEST_CASE("DeluQ Space: it reads the song's own two elements", "[space]") {
 	CHECK(says("Grain Position") == "15 %");
 }
 
-TEST_CASE("DeluQ Space: the audio thread takes and frees no memory, whatever is turned", "[space]") {
+TEST_CASE("DeluQ FX: the audio thread takes and frees no memory, whatever is turned", "[deluqfx]") {
 	if (!deluge::vst::hasGlobalNewRtTrap()) {
 		SKIP("Not with a sanitizer, which has its own new");
 	}
@@ -475,7 +475,7 @@ TEST_CASE("DeluQ Space: the audio thread takes and frees no memory, whatever is 
 	std::mt19937 random(11);
 	std::uniform_real_distribution<float> place(0, 1);
 	for (double const rate : {44100.0, 96000.0}) {
-		SpaceProcessor plugin;
+		DeluqFxProcessor plugin;
 		Head head;
 		plugin.setPlayHead(&head);
 		plugin.prepareToPlay(rate, 256);
@@ -506,9 +506,9 @@ TEST_CASE("DeluQ Space: the audio thread takes and frees no memory, whatever is 
 	}
 }
 
-TEST_CASE("DeluQ Space: bypassed it is silent, and stopped it forgets", "[space]") {
+TEST_CASE("DeluQ FX: bypassed it is silent, and stopped it forgets", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin;
+	DeluqFxProcessor plugin;
 	plugin.prepareToPlay(44100, 512);
 	juce::MidiBuffer midi;
 	juce::AudioBuffer<float> audio(2, 512);
@@ -537,7 +537,7 @@ TEST_CASE("DeluQ Space: bypassed it is silent, and stopped it forgets", "[space]
 	}
 }
 
-TEST_CASE("DeluQ Space: it sounds no longer than it says", "[space]") {
+TEST_CASE("DeluQ FX: it sounds no longer than it says", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	// The loudest in the second that begins 12 s after what was sent has ended
 	auto const after12 = [](juce::AudioProcessor& plugin) {
@@ -551,7 +551,7 @@ TEST_CASE("DeluQ Space: it sounds no longer than it says", "[space]") {
 	for (int mode = 0; mode < 2; mode++) {
 		juce::String const one = mode == 0 ? "Grain " : "Echo ";
 		INFO(one);
-		SpaceProcessor plugin;
+		DeluqFxProcessor plugin;
 		set(plugin, "Effect", 1);
 		set(plugin, "HAZE Mode", float(mode));
 		set(plugin, one + "Reverb", 100);
@@ -564,7 +564,7 @@ TEST_CASE("DeluQ Space: it sounds no longer than it says", "[space]") {
 	}
 	for (int model = 0; model < 3; model++) {
 		INFO("model " << model);
-		SpaceProcessor plugin;
+		DeluqFxProcessor plugin;
 		set(plugin, "Reverb Model", float(model));
 		set(plugin, "Reverb Damping", 0);
 		set(plugin, "Reverb Room", 0.7f);
@@ -575,9 +575,9 @@ TEST_CASE("DeluQ Space: it sounds no longer than it says", "[space]") {
 	}
 }
 
-TEST_CASE("DeluQ Space: its window opens", "[space]") {
+TEST_CASE("DeluQ FX: its window opens", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SpaceProcessor plugin;
+	DeluqFxProcessor plugin;
 	std::unique_ptr<juce::AudioProcessorEditor> const editor(plugin.createEditor());
 	REQUIRE(editor != nullptr);
 	CHECK(editor->getWidth() > 0);

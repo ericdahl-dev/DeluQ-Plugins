@@ -1,7 +1,7 @@
 # DeluQ Plugins
 
 DeluQ's sounds as two plugins (VST3): **DeluQ**, an instrument with its six synths, FM1-8P, 303, MINI, DRUM, RXL and M24, and
-**DeluQ Space**, an effect with its reverb and HAZE. With them a song made on [DeluQ](https://github.com/ericdahl-dev/DeluQ) can go on in
+**DeluQ FX**, an effect with its reverb and HAZE. With them a song made on [DeluQ](https://github.com/ericdahl-dev/DeluQ) can go on in
 a DAW with its notes and its sounds. DeluQ is the open source Deluge firmware's engine running headless on a small Linux board.
 
 **Early work.** There is no release yet. CI builds it for Linux and for Macs with Apple silicon. Test builds of DeluQ have been
@@ -14,8 +14,8 @@ played in Ableton Live 12 on one Mac, and in no other DAW.
   text of a value says what it is ("CUTOFF 442 Hz"). The synths themselves are in `engine/hosted`, whose README has the rules for
   the eight under "Numbers for a host". Its window has a face for each synth; it is drawn without a screen by the tests, and
   `DELUQ_PICTURES=<folder>` with `deluq_plugin_tests "[window]"` writes a picture of each state.
-- **DeluQ Space**, the effect (`plugins/deluq_space`): the song's reverb and HAZE, DeluQ's texture effect, for return tracks. More
-  [below](#deluq-space).
+- **DeluQ FX**, the effect (`plugins/deluq_fx`): the song's reverb and HAZE, DeluQ's texture effect, for return tracks. More
+  [below](#deluq-fx).
 - What the synths play through: the engine of the Deluge firmware 1.3 (`engine/deluge`) and the code between it and the host
   (`common`, `plugins/deluge_synth`), a [JUCE](https://juce.com) plugin.
 
@@ -32,12 +32,12 @@ taken over from there is in [docs/CORRECTIONS.md](docs/CORRECTIONS.md), and delu
 
 1. A signed build for Macs with Apple silicon.
 2. Full editing in the window, synth by synth. It has the eight knobs now.
-3. A window of its own for DeluQ Space, which shows a plain list of its values now.
+3. A window of its own for DeluQ FX, which shows a plain list of its values now.
 
 The Deluge's own synths aren't in DeluQ. For those there is [deluge-vst](https://github.com/wargoth/deluge-vst), which this
 installs beside.
 
-## DeluQ Space
+## DeluQ FX
 
 It goes on a return track, one for the reverb and one for HAZE: the first parameter, Effect, says which it is. Only what the effect
 gives back comes out, never what was sent. It is stereo in and stereo out, with no mono form. It has been tested by CI, not yet heard in a DAW.
@@ -53,10 +53,10 @@ gives back comes out, never what was sent. It is stereo in and stereo out, with 
 - **HAZE:** GRANULAR and DELAY with the eight values each that DeluQ has, and Spread. They begin as in a new song. Echo Time and Loop follow the DAW's
   tempo. Freeze holds the last second; it isn't saved with the set, as on DeluQ. A frozen echo always repeats the newest part: AT FREEZE's
   steps back aren't in it.
-- **In a set** it holds a text with the song file's own `<reverb>` and `<deluqHaze>` elements in it, `<deluqSpace version="1" effect="0">`
+- **In a set** it holds a text with the song file's own `<reverb>` and `<deluqHaze>` elements in it, `<deluqFx version="1" effect="0">`
   around them. The version refuses nothing: a released name keeps its meaning and something new gets a new name. What makes a set can copy the two from the song. effect is 0 for the reverb and 1 for HAZE.
-- **IDs, which don't change:** manufacturer `Dluq`, plugin `Dlsp`, bundle `dev.ericdahl.deluq.space`, VST3 class
-  `ABCDEF019182FAEB446C7571446C7370`. (DeluQ: `Dluq`, `Dlq1`, `dev.ericdahl.deluq.plugin`, `ABCDEF019182FAEB446C7571446C7131`.) The parameters' numbers are in `SpaceParameters.cpp`. Tests hold them all.
+- **IDs, which don't change:** manufacturer `Dluq`, plugin `Dlqf`, bundle `dev.ericdahl.deluq.fx`, VST3 class
+  `ABCDEF019182FAEB446C7571446C7166`. (DeluQ: `Dluq`, `Dlq1`, `dev.ericdahl.deluq.plugin`, `ABCDEF019182FAEB446C7571446C7131`.) The parameters' numbers are in `DeluqFxParameters.cpp`. Tests hold them all.
 
 ## Build and test on Linux
 

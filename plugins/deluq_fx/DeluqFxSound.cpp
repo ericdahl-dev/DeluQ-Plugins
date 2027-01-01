@@ -1,8 +1,8 @@
-#include "SpaceSound.h"
+#include "DeluqFxSound.h"
 #include <algorithm>
 #include <cstdint>
 
-namespace deluq::space {
+namespace deluq::fx {
 namespace {
 constexpr float kFadeStep = 1.0f / 256; // 6 ms
 constexpr float kFullScale = 2147483648.0f;
@@ -104,4 +104,4 @@ void Sound::renderHaze(Settings const& settings, std::span<StereoSample const> i
 	}
 }
 
-} // namespace deluq::space
+} // namespace deluq::fx

@@ -1,10 +1,10 @@
-#include "SpaceParameters.h"
+#include "DeluqFxParameters.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
 
-namespace deluq::space {
+namespace deluq::fx {
 namespace {
 namespace haze = hosted::haze;
 using haze::Control;
@@ -199,7 +199,7 @@ void Parameters::put(Settings const& settings) {
 }
 
 String toText(Settings const& settings) {
-	juce::XmlElement root("deluqSpace");
+	juce::XmlElement root("deluqFx");
 	root.setAttribute("version", kVersion);
 	root.setAttribute("effect", int(settings.effect));
 	auto& reverb = *root.createNewChildElement("reverb");
@@ -221,7 +221,7 @@ String toText(Settings const& settings) {
 std::optional<Settings> fromText(String const& text) {
 	juce::XmlDocument document(text);
 	auto const root = document.getDocumentElement(); // of a text that was cut off it gives what there is
-	if (root == nullptr || document.getLastParseError().isNotEmpty() || !root->hasTagName("deluqSpace") || !root->hasAttribute("version")) {
+	if (root == nullptr || document.getLastParseError().isNotEmpty() || !root->hasTagName("deluqFx") || !root->hasAttribute("version")) {
 		return std::nullopt;
 	}
 	Settings settings;
@@ -251,4 +251,4 @@ std::optional<Settings> fromText(String const& text) {
 	return settings;
 }
 
-} // namespace deluq::space
+} // namespace deluq::fx

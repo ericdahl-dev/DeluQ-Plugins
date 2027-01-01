@@ -1,18 +1,18 @@
-// DeluQ Space, the plugin: the song's reverb or HAZE on a return track, wholly wet.
+// DeluQ FX, the plugin: the song's reverb or HAZE on a return track, wholly wet.
 #pragma once
-#include "SpaceParameters.h"
-#include "SpaceSound.h"
+#include "DeluqFxParameters.h"
+#include "DeluqFxSound.h"
 #include "common/block_resampler.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <memory>
 
-namespace deluq::space {
+namespace deluq::fx {
 
-class SpaceProcessor final : public juce::AudioProcessor {
+class DeluqFxProcessor final : public juce::AudioProcessor {
 public:
-	SpaceProcessor();
+	DeluqFxProcessor();
 
-	juce::String const getName() const override { return "DeluQ Space"; }
+	juce::String const getName() const override { return "DeluQ FX"; }
 	void prepareToPlay(double sampleRate, int samplesPerBlock) override;
 	void releaseResources() override {}
 	void reset() override;
@@ -42,4 +42,4 @@ private:
 	double tempo_ = 120; ///< The host's last. The audio thread's
 };
 
-} // namespace deluq::space
+} // namespace deluq::fx
