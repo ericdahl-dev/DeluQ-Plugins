@@ -299,7 +299,7 @@ TEST_CASE("DeluQ knobs: what is idle says why", "[deluq][knobs]") {
 	CHECK_FALSE(model.knob(3).idle);
 	turn(plugin, 2, 0.0f); // no contour, so its times do nothing
 	CHECK(model.knob(3).idle);
-	CHECK(model.knob(3).why == "NO EFFECT");
+	CHECK(model.knob(3).why == "CONTOUR 0");
 	model.choosePreset(presetNamed("DRUM", "D03 CLOSED HAT"));
 	int withReason = 0;
 	for (int i = 0; i < 8; i++) {
