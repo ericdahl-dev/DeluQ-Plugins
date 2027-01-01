@@ -65,3 +65,29 @@ add_test(NAME "PluginId: DeluQ keeps its VST3 class ID"
     COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_deluq_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7131"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
 )
+
+# DeluQ FX (../plugins/deluq_fx). deluge_fx is there to compare its reverb with
+add_executable(deluq_fx_tests
+    unit/deluq_fx_test.cpp
+    rt_safety/rt_global_new_trap.cpp
+    ../plugins/deluq_fx/DeluqFxParameters.cpp
+    ../plugins/deluq_fx/DeluqFxProcessor.cpp
+    ../plugins/deluq_fx/DeluqFxSound.cpp
+    ../plugins/deluge_fx/FxEditor.cpp
+    ../plugins/deluge_fx/FxProcessor.cpp
+    ../plugins/deluge_fx/FxRackView.cpp
+)
+target_compile_definitions(deluq_fx_tests PRIVATE JucePlugin_Name="DeluQ FX")
+# Both plugins make themselves by a function of this name; the tests call neither
+set_source_files_properties(../plugins/deluq_fx/DeluqFxProcessor.cpp PROPERTIES COMPILE_DEFINITIONS createPluginFilter=createDeluqFx)
+target_include_directories(deluq_fx_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq_fx)
+target_link_libraries(deluq_fx_tests PRIVATE deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
+get_target_property(_deluq_fx_bundle DeluqFx_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+if(NOT (DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    catch_discover_tests(deluq_fx_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
+    add_test(NAME "DeluQ FX reports its version to the host" COMMAND trial_host version "${_deluq_fx_bundle}" "${PROJECT_VERSION}")
+endif()
+add_test(NAME "PluginId: DeluQ FX keeps its VST3 class ID"
+    COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_deluq_fx_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7166"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
+)

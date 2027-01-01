@@ -93,6 +93,12 @@ jobs:
         run: |
           plugin=$(find "$PWD/build/linux-release/plugins/deluq" -type d -name DeluQ.vst3 -prune)
           xvfb-run -a scripts/pluginval.sh "$plugin"
+      - name: Validate DeluQ FX with pluginval
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          plugin=$(find "$PWD/build/linux-release/plugins/deluq_fx" -type d -name 'DeluQ FX.vst3' -prune)
+          xvfb-run -a scripts/pluginval.sh "$plugin"
 
   # The same tests under the address and undefined-behavior sanitizers
   sanitizers:
