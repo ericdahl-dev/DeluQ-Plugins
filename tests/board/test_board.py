@@ -26,7 +26,7 @@ LATENCY = 64
 
 
 def as_float(value):
-    return int(struct.unpack("f", struct.pack("f", value))[0])
+    return min(int(struct.unpack("f", struct.pack("f", value))[0]), 2**31 - 1)
 
 
 def sound(frames=3000, level=0.5):
@@ -99,6 +99,20 @@ class Compare(Files):
         status, text = self.run_compare(self.plugin(higher), self.board(board))
         self.assertEqual(status, compare.DIFFERS, text)
         self.assertIn("1, from 77 ", text)
+
+    def test_the_top_of_the_scale_is_the_same_in_24_bits_and_as_a_float(self):
+        top = 2**31 - 1
+        board, plugin = sound(), sound()
+        board[50] = plugin[50] = (top, 0)  # 24 bits of it are 0x7FFFFF, and a float is 1
+        status, text = self.run_compare(self.plugin(plugin), self.board(board))
+        self.assertEqual(status, compare.SAME, text)
+        for other in (top - 1023, top - 511):  # not at the top on one side: the next float down, and the next but one
+            plugin[50] = (other, 0)
+            status, text = self.run_compare(self.plugin(plugin), self.board(board))
+            self.assertEqual(status, compare.DIFFERS if other < top - 511 else compare.LAST_BIT, text)
+        board[50], plugin[50] = (top - 511, 0), (top, 0)
+        status, text = self.run_compare(self.plugin(plugin), self.board(board))
+        self.assertEqual(status, compare.DIFFERS, text)
 
     def test_a_shift_by_one_is_seen_and_named(self):
         good = sound()
