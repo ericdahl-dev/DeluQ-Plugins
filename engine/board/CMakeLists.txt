@@ -35,6 +35,12 @@ target_link_libraries(Fm18pEngine PRIVATE deluge_sanitizer_options)
 target_compile_options(Fm18pEngine PRIVATE -fsigned-char -fwrapv) # as the normal plugin's are
 set_target_properties(Fm18pEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+if(APPLE)
+    # Some of the engine's files use what GCC's library brings along with other headers, and Apple's doesn't
+    target_compile_options(Fm18pEngine PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/stand_ins/mac/first.h\">")
+    target_include_directories(Fm18pEngine SYSTEM PUBLIC stand_ins/mac)
+endif()
+
 file(STRINGS files.txt board_FILES REGEX "^[^#]")
 list(TRANSFORM board_FILES PREPEND "${firmware}/")
 add_library(BoardEngine STATIC ${board_FILES} "${CMAKE_CURRENT_BINARY_DIR}/version/version.cpp"

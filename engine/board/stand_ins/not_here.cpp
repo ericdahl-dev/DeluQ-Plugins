@@ -1,8 +1,14 @@
 // What the firmware's files name and a sound of this build never reaches: the card's samples, clips and their notes, the screen, the knobs
 // and the undo log. The linker leaves out most of it, but a class's virtual functions stay, with all they name. Each is here under its
 // linker's name: a function ends the program and says which it was, and a variable is zeros that can't be written.
+// The names are GCC's on Linux. Apple's are the same but for the library's types, which are in std::__1, and 64 bits, which are a long long.
 #include "per_plugin.h"
 
+#ifdef __APPLE__
+#define ON_LINUX_OR_MAC(linux, mac) mac
+#else
+#define ON_LINUX_OR_MAC(linux, mac) linux
+#endif
 #define NOT_HERE(what, name)                                                                                                               \
 	extern "C" [[noreturn]] void name() {                                                                                                  \
 		per_plugin::notHere(what);                                                                                                         \
@@ -76,9 +82,11 @@ NOT_HERE("Output::SongWrite::baselineToSave", _ZN6Output9SongWrite14baselineToSa
 NOT_HERE("Output::SongWrite::clipValueToSave", _ZN6Output9SongWrite15clipValueToSaveERK14ClipParamValue)
 NOT_HERE("Output::SongWrite::waitForParameterInput", _ZN6Output9SongWrite21waitForParameterInputEPK15TimelineCounter)
 NOT_HERE("Output::linkedEditCreatesRoute", _ZN6Output22linkedEditCreatesRouteEPK21ModelStackWithParamIdb)
-NOT_HERE("Output::linkedRoutesFit", _ZN6Output15linkedRoutesFitEPK29ModelStackWithThreeMainThingsSt4spanIKiLm18446744073709551615EEPK13PatchCableSetR19PatchingReservation)
+NOT_HERE("Output::linkedRoutesFit", ON_LINUX_OR_MAC(_ZN6Output15linkedRoutesFitEPK29ModelStackWithThreeMainThingsSt4spanIKiLm18446744073709551615EEPK13PatchCableSetR19PatchingReservation,
+         _ZN6Output15linkedRoutesFitEPK29ModelStackWithThreeMainThingsNSt3__14spanIKiLm18446744073709551615EEEPK13PatchCableSetR19PatchingReservation))
 NOT_HERE("Output::recallLinkedRoute", _ZN6Output17recallLinkedRouteEPK21ModelStackWithParamId)
-NOT_HERE("Output::setPresetParameter", _ZN6Output18setPresetParameterEP4SongP15ModControllableN6deluge10modulation6params4KindEiibl)
+NOT_HERE("Output::setPresetParameter", ON_LINUX_OR_MAC(_ZN6Output18setPresetParameterEP4SongP15ModControllableN6deluge10modulation6params4KindEiibl,
+         _ZN6Output18setPresetParameterEP4SongP15ModControllableN6deluge10modulation6params4KindEiibx))
 NOT_HERE("PhysicalPool::acquire", _ZN12PhysicalPool7acquireEv)
 NOT_HERE("PhysicalPool::maintain", _ZN12PhysicalPool8maintainEbj)
 NOT_HERE("PhysicalPool::release", _ZN12PhysicalPool7releaseEPvj)
@@ -113,20 +121,25 @@ NOT_HERE("SamplePlaybackGuide::adjustPitchToCorrectDriftFromSync", _ZN19SamplePl
 NOT_HERE("SamplePlaybackGuide::getFinalClusterIndex", _ZN19SamplePlaybackGuide20getFinalClusterIndexEP6SamplebPi)
 NOT_HERE("SamplePlaybackGuide::getNumSamplesLaggingBehindSync", _ZN19SamplePlaybackGuide30getNumSamplesLaggingBehindSyncEP11VoiceSample)
 NOT_HERE("SamplePlaybackGuide::getSyncedNumSamplesIn", _ZN19SamplePlaybackGuide21getSyncedNumSamplesInEv)
-NOT_HERE("SampleRecorder::feedTrack", _ZN14SampleRecorder9feedTrackESt4spanI12StereoSampleLm18446744073709551615EEh)
+NOT_HERE("SampleRecorder::feedTrack", ON_LINUX_OR_MAC(_ZN14SampleRecorder9feedTrackESt4spanI12StereoSampleLm18446744073709551615EEh,
+         _ZN14SampleRecorder9feedTrackENSt3__14spanI12StereoSampleLm18446744073709551615EEEh))
 NOT_HERE("Session::willClipContinuePlayingAtEnd", _ZN7Session28willClipContinuePlayingAtEndEPK29ModelStackWithTimelineCounter)
 NOT_HERE("Song::getNoteLengthName", _ZNK4Song17getNoteLengthNameER9StringBufjPKcb)
 NOT_HERE("Song::isOutputActiveInArrangement", _ZN4Song27isOutputActiveInArrangementEP6Output)
 NOT_HERE("Song::updateBPMFromAutomation", _ZN4Song23updateBPMFromAutomationEb)
 NOT_HERE("TimeStretcher::beenUnassigned", _ZN13TimeStretcher14beenUnassignedEv)
 NOT_HERE("TimeStretcher::getSamplePos", _ZN13TimeStretcher12getSamplePosEi)
-NOT_HERE("TimeStretcher::hopEnd", _ZN13TimeStretcher6hopEndEP19SamplePlaybackGuideP11VoiceSampleP6Sampleiiimi8LoopTypei)
-NOT_HERE("TimeStretcher::init", _ZN13TimeStretcher4initEP6SampleP11VoiceSampleP19SamplePlaybackGuideliiiiii8LoopType)
-NOT_HERE("TimeStretcher::reInit", _ZN13TimeStretcher6reInitElP19SamplePlaybackGuideP11VoiceSampleP6Sampleiiimi8LoopTypei)
+NOT_HERE("TimeStretcher::hopEnd", ON_LINUX_OR_MAC(_ZN13TimeStretcher6hopEndEP19SamplePlaybackGuideP11VoiceSampleP6Sampleiiimi8LoopTypei,
+         _ZN13TimeStretcher6hopEndEP19SamplePlaybackGuideP11VoiceSampleP6Sampleiiiyi8LoopTypei))
+NOT_HERE("TimeStretcher::init", ON_LINUX_OR_MAC(_ZN13TimeStretcher4initEP6SampleP11VoiceSampleP19SamplePlaybackGuideliiiiii8LoopType,
+         _ZN13TimeStretcher4initEP6SampleP11VoiceSampleP19SamplePlaybackGuidexiiiiii8LoopType))
+NOT_HERE("TimeStretcher::reInit", ON_LINUX_OR_MAC(_ZN13TimeStretcher6reInitElP19SamplePlaybackGuideP11VoiceSampleP6Sampleiiimi8LoopTypei,
+         _ZN13TimeStretcher6reInitExP19SamplePlaybackGuideP11VoiceSampleP6Sampleiiiyi8LoopTypei))
 NOT_HERE("TimeStretcher::readFromBuffer", _ZN13TimeStretcher14readFromBufferEPiiiiiiS0_)
 NOT_HERE("TimeStretcher::setupCrossfadeFromCache", _ZN13TimeStretcher23setupCrossfadeFromCacheEP11SampleCacheii)
 NOT_HERE("WaveTable::render", _ZN9WaveTable6renderEPiijjbjjijii)
-NOT_HERE("deluge::dsp::fixed::Supersaw::render", _ZN6deluge3dsp5fixed8Supersaw6renderESt4spanINS0_5FixedIiLi31EEELm18446744073709551615EEjiiRjRSt5arrayIjLm6EEb)
+NOT_HERE("deluge::dsp::fixed::Supersaw::render", ON_LINUX_OR_MAC(_ZN6deluge3dsp5fixed8Supersaw6renderESt4spanINS0_5FixedIiLi31EEELm18446744073709551615EEjiiRjRSt5arrayIjLm6EEb,
+         _ZN6deluge3dsp5fixed8Supersaw6renderENSt3__14spanINS0_5FixedIiLi31EEELm18446744073709551615EEEjiiRjRNS3_5arrayIjLm6EEEb))
 NOT_HERE("deluge::gui::AutomationView::possiblyRefreshAutomationEditorGrid", _ZN6deluge3gui14AutomationView35possiblyRefreshAutomationEditorGridEP4ClipNS_10modulation6params4KindEi)
 NOT_HERE("deluge::gui::NoteLockEditor::getHeldValue", _ZN6deluge3gui14NoteLockEditor12getHeldValueEP23ModelStackWithAutoParamPi)
 NOT_HERE("deluge::gui::NoteLockEditor::setHeldValue", _ZN6deluge3gui14NoteLockEditor12setHeldValueEP23ModelStackWithAutoParami)
