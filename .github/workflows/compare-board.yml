@@ -3,7 +3,7 @@
 # on its track. Sounds of the Deluge's own synths, which DeluQ.vst3 hasn't yet, go through a plugin made for tests alone
 # (tests/deluge_synth), with DeluQ's own shell and engine.
 # DeluQ is built at the commit that engine/hosted came from, so what differs comes from the older engine around the synths. Once DeluQ has
-# moved on, a later commit can be compared too: another entry of the matrix below, and its name in SIDES of report.py. A difference isn't a
+# moved on, a later commit can be compared too: another job like `board` below, and its name in SIDES of report.py. A difference isn't a
 # fault: the job fails when one is not as tests/board/expected.txt has it. It leaves a new expected.txt among its artifacts.
 name: compare with the board
 
@@ -16,6 +16,7 @@ on:
       - plugins/deluq/DeluqShell.*
       - plugins/deluq/firmware13/**
       - .github/workflows/compare-board.yml
+      - .github/workflows/play-board.yml
       - tests/deluge_synth/**
       - tests/board/**
 
@@ -84,94 +85,10 @@ jobs:
           path: plugin
 
   board:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: origin # where the plugin's engine/hosted came from
-            commit: 69470ff0be1de68865eec09270593dc7d4aa4e4f # as ORIGIN above, which a matrix can't read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - name: The songs
-        id: songs
-        run: |
-          python3 tests/board/sounds.py sounds
-          echo "hash=$(cat sounds/*.XML tests/board/play_board.sh tests/board/itself.py tests/board/build_board.sh | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
-      # What a commit of DeluQ plays from a song never changes, so it is rendered once
-      - name: The renders from an earlier run
-        id: render
-        uses: actions/cache@v6
-        with:
-          path: played
-          key: board-render-${{ matrix.commit }}-${{ steps.songs.outputs.hash }}
-      - name: The program from an earlier run
-        id: program
-        if: steps.render.outputs.cache-hit != 'true'
-        uses: actions/cache@v6
-        with:
-          path: program
-          key: board-program-${{ matrix.commit }}-${{ hashFiles('tests/board/build_board.sh') }}
-      - uses: actions/checkout@v7
-        if: steps.render.outputs.cache-hit != 'true'
-        with:
-          repository: ericdahl-dev/DeluQ
-          ref: ${{ matrix.commit }}
-          path: deluq
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@v4
-        if: steps.render.outputs.cache-hit != 'true'
-      - name: DeluQ's image with the board's toolchain
-        if: steps.render.outputs.cache-hit != 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: deluq/cross
-          file: deluq/cross/Dockerfile
-          tags: deluge-cross
-          load: true
-          cache-from: type=gha,scope=deluge-cross
-          cache-to: type=gha,mode=max,scope=deluge-cross
-      - uses: docker/setup-qemu-action@v4
-        if: steps.render.outputs.cache-hit != 'true'
-        with:
-          platforms: arm
-      - name: Restore the compiler cache
-        if: steps.render.outputs.cache-hit != 'true' && steps.program.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: board-ccache
-          key: ccache-board-${{ matrix.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ccache-board-${{ matrix.commit }}-
-            ccache-board-
-      - name: Build deluq-bounce for the board
-        id: build
-        if: steps.render.outputs.cache-hit != 'true' && steps.program.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p board-ccache program
-          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_MAXSIZE=1G \
-            -v "$PWD/deluq:/src" -v "$PWD/board-ccache:/ccache" -v "$PWD/program:/program" -v "$PWD/tests/board:/board:ro" \
-            -w /src deluge-cross sh /board/build_board.sh /program
-      # After a failure only: a program that was built is kept itself
-      - name: Save the compiler cache
-        if: failure() && steps.build.outcome == 'failure'
-        uses: actions/cache/save@v6
-        with:
-          path: board-ccache
-          key: ccache-board-${{ matrix.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Play
-        if: steps.render.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p played
-          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/program:/program:ro" -v "$PWD/tests/board:/board:ro" \
-            -v "$PWD/sounds:/sounds:ro" -v "$PWD/played:/played" -w /tmp deluge-cross \
-            sh /board/play_board.sh /program /sounds /played
-          python3 tests/board/itself.py played
-      - uses: actions/upload-artifact@v4
-        with:
-          name: played-by-board-${{ matrix.name }}
-          path: played
+    uses: ./.github/workflows/play-board.yml
+    with:
+      name: origin # where the plugin's engine/hosted came from
+      commit: 69470ff0be1de68865eec09270593dc7d4aa4e4f # as ORIGIN above, which can't be read here
 
   compare:
     needs: [scripts, plugin, board]
