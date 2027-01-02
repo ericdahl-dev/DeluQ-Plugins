@@ -175,7 +175,7 @@ public:
 				settings = newest_->settings();
 			}
 		}
-		return settings ? written(text, *settings) : written(text, controls_.positions());
+		return written(text, settings ? *settings : controls_.positions());
 	}
 	void save(juce::MemoryBlock& state, std::string_view) override {
 		state.reset();
@@ -190,13 +190,12 @@ public:
 		}
 	}
 	/// Empty if it can't be read or written
-	template <typename Values>
-	static std::string written(std::string_view text, Values const& values) {
+	static std::string written(std::string_view text, std::array<int32_t, board::kSettings> const& turned) {
 		try {
 			board::Refusal why;
 			std::string missing;
 			auto const sound = Playing::read(text, true, why, missing);
-			return sound != nullptr ? sound->write(values) : std::string();
+			return sound != nullptr ? sound->write(turned) : std::string();
 		} catch (...) { // out of memory
 			return {};
 		}

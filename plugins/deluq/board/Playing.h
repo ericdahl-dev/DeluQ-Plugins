@@ -53,10 +53,8 @@ public:
 
 	/// The sound's file as the firmware writes it. Only for a sound that never played: playing changes what a file holds.
 	std::string write();
-	/// With these settings
-	std::string write(std::array<int32_t, kSettings> const& settings);
-	/// One of the six synths, with the knobs there
-	std::string write(Positions const& knobs);
+	/// With these settings; for one of the six synths the knobs are there
+	std::string write(std::array<int32_t, kSettings> const& turned);
 
 	/// What the functions below need around them, once for several calls
 	class Use {

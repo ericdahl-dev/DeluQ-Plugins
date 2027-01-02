@@ -106,19 +106,17 @@ std::string Playing::write() {
 	writer.writeClosingTag("sound", true, true);
 	return writer.closeFileAfterWriting() == Error::NONE ? std::move(writtenText()) : std::string();
 }
-std::string Playing::write(std::array<int32_t, kSettings> const& settings) {
+std::string Playing::write(std::array<int32_t, kSettings> const& turned) {
+	static_assert(kSettings == kKnobs);
 	Use const use(*this);
-	for (int i = 0; plain_ && i < kSettings; i++) {
-		put(i, settings[size_t(i)]);
-	}
-	return write();
-}
-std::string Playing::write(Positions const& knobs) {
-	Use const use(*this);
-	for (int i = 0; i < kKnobs; i++) {
+	for (int i = 0; i < kSettings; i++) {
+		if (plain_) {
+			put(i, turned[size_t(i)]);
+			continue;
+		}
 		alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
 		auto* const param = stack(memory)->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + i);
-		param->autoParam->setCurrentValueWithNoReversionOrRecording(param, knobs[size_t(i)]);
+		param->autoParam->setCurrentValueWithNoReversionOrRecording(param, turned[size_t(i)]);
 	}
 	return write();
 }
