@@ -146,6 +146,84 @@ void copiesAtOnce() {
 	check(same == int(together.size()), std::to_string(same) + " of " + std::to_string(together.size()) + " copies at once play what each plays alone");
 }
 
+/// As tests/board/around.py has it: a saw, all open
+constexpr std::string_view kPlain = R"(<?xml version="1.0" encoding="UTF-8"?>
+<sound firmwareVersion="c1.4.0" earliestCompatibleFirmware="4.1.0-alpha" polyphonic="poly" voicePriority="1" mode="subtractive"
+	lpfMode="24dB" modFXType="none">
+	<osc1 type="saw" transpose="0" cents="0" retrigPhase="0" />
+	<osc2 type="square" transpose="0" cents="0" retrigPhase="0" />
+	<unison num="1" detune="8" />
+	<defaultParams portamento="0x80000000" oscAVolume="0x7FFFFFFF" oscBVolume="0x80000000" noiseVolume="0x80000000" volume="0x4CCCCCA8"
+		pan="0x00000000" lpfFrequency="0x7FFFFFFF" lpfResonance="0x80000000" hpfFrequency="0x80000000" hpfResonance="0x80000000">
+		<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+	</defaultParams>
+</sound>
+)";
+std::string with(std::string_view text, std::string_view old, std::string_view now) {
+	std::string changed(text);
+	size_t const at = changed.find(old);
+	check(at != changed.npos, "the text has " + std::string(old));
+	return at == changed.npos ? changed : changed.replace(at, old.size(), now);
+}
+struct PlainPlayer : Player {
+	PlainPlayer() { engine->takeDelugeSounds(); }
+};
+
+void plainSounds() {
+	PlainPlayer player;
+	player.engine->prepare(44100, 512);
+	auto const plays = [&](std::string_view text, std::string const& what) {
+		player.left.clear();
+		player.right.clear();
+		bool const read = player.load(text) == Read::Ok;
+		deluge::vst::resetRtAllocViolationCounts();
+		player.play(300, 100, 1);
+		check(read && player.peak() > 0.01f && deluge::vst::getRtAllocViolationCount() + deluge::vst::getRtDeallocViolationCount() == 0,
+		      what + " plays, and the audio thread takes no memory; peak " + std::to_string(player.peak()) + " " + player.engine->lastError());
+	};
+	plays(kPlain, "a plain saw");
+	for (std::string_view const wave : {"square", "sine", "triangle"}) {
+		plays(with(kPlain, "type=\"saw\"", "type=\"" + std::string(wave) + "\""), "a plain " + std::string(wave));
+	}
+	plays(with(with(kPlain, "oscBVolume=\"0x80000000\"", "oscBVolume=\"0x7FFFFFFF\""), "noiseVolume=\"0x80000000\"", "noiseVolume=\"0x20000000\""),
+	      "both oscillators and noise");
+	plays(with(kPlain, "num=\"1\"", "num=\"8\""), "a unison of eight");
+	plays(with(kPlain, "c1.4.0", "4.1.3"), "one from the official firmware");
+	plays(with(kPlain, "</defaultParams>",
+	           "<patchCables><patchCable source=\"velocity\" destination=\"volume\" amount=\"0x3FFFFFE8\" />"
+	           "<patchCable source=\"lfo1\" destination=\"lpfFrequency\" amount=\"0x20000000\" /></patchCables></defaultParams>"),
+	      "one with cables");
+	plays(with(with(kPlain, "24dB", "12dB"), "lpfFrequency=\"0x7FFFFFFF\"", "lpfFrequency=\"0x08000000\""), "one through the ladder");
+
+	auto const refused = [&](std::string const& text, std::string const& what, std::string_view word) {
+		check(player.load(text) == Read::NotOurs && player.engine->lastError().find(word) != std::string::npos,
+		      what + " is refused: " + player.engine->lastError());
+	};
+	for (std::string const type : {"sample", "wavetable", "dx7", "supersaw", "analogSaw", "analogSquare", "inLeft", "inStereo", "nonsense"}) {
+		refused(with(kPlain, "type=\"saw\"", "type=\"" + type + "\""), type, "type");
+		refused(with(kPlain, "<osc1 type=\"saw\" transpose=\"0\" cents=\"0\" retrigPhase=\"0\" />", "<osc1><type>" + type + "</type></osc1>"),
+		        type + " as a tag", "type");
+	}
+	for (std::string const mode : {"fm", "ringmod"}) {
+		refused(with(kPlain, "subtractive", mode), mode, "mode");
+	}
+	for (std::string const effect : {"grainFX", "trio"}) {
+		refused(with(kPlain, "modFXType=\"none\"", "modFXType=\"" + effect + "\""), effect, "modFXType");
+	}
+	for (std::string const tag : {"<midiKnobs><midiKnob channel=\"0\" ccNumber=\"3\" /></midiKnobs>", "<ringMod>1</ringMod>", "<fx><type>grainFX</type></fx>",
+	                              "<modulator1 transpose=\"0\" />", "<midiOutput channel=\"1\" />", "<osc1 fileName=\"SAMPLES/a.wav\" />",
+	                              "<osc1><sampleRanges /></osc1>", "<osc1 dx7patch=\"00\" />", "<fileName>SAMPLES/a.wav</fileName>"}) {
+		refused(with(kPlain, "<unison", tag + "<unison"), tag, "hasn't");
+	}
+	int taken = 0;
+	for (size_t length = 0; length + 2 < kPlain.size(); length++) { // no end of it may hang, crash or pass for a whole one
+		taken += player.load(kPlain.substr(0, length)) == Read::Damaged ? 0 : 1;
+	}
+	check(taken == 0, std::to_string(taken) + " of the cut-off texts weren't seen as damaged");
+	plays(kPlain, "the plain saw after those");
+	plays(ofThe303()[1], "a 303 after it");
+}
+
 void whatIsRefused() {
 	Player player;
 	auto const acid = ofThe303()[1];
@@ -172,5 +250,6 @@ int main() {
 	copiesAtOnce(); // first: nothing has made the shared table yet
 	noMemoryOnTheAudioThread();
 	whatIsRefused();
+	plainSounds();
 	return wrong > 0 ? 1 : 0;
 }

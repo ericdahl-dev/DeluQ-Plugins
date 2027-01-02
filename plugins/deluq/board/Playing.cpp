@@ -1,4 +1,5 @@
 #include "Playing.h"
+#include "PlainSound.h"
 #include "definitions_cxx.hpp"
 #include "files.h"
 #include "hosted/hosted_slot.h"
@@ -41,11 +42,19 @@ bool hasMissingEffect(std::string_view text) {
 }
 } // namespace
 
-std::unique_ptr<Playing> Playing::read(std::string_view text, Refusal& why) {
+std::unique_ptr<Playing> Playing::read(std::string_view text, bool plain, Refusal& why, std::string& missing) {
+	std::string_view name;
+	Kind const kind = kindOf(text, name);
+	missing = name;
+	bool const hosted = text.find("hostedEngine") != text.npos;
+	if (!hosted && (kind != Kind::Plain || !plain)) {
+		why = kind == Kind::Damaged ? Refusal::Damaged : Refusal::NotHere;
+		return nullptr;
+	}
 	makeSharedTables();
 	std::unique_ptr<Playing> playing(new Playing);
 	try {
-		why = playing->load(text);
+		why = playing->load(text, !hosted);
 	} catch (...) { // the engine throws when it is out of memory
 		why = Refusal::Damaged;
 	}
@@ -63,7 +72,7 @@ ModelStackWithThreeMainThings* Playing::stack(char* memory) {
 
 // As the board loads a song with this sound in it: storage_manager.cpp, song.cpp (resolveLoadedDistortionModes(), convertLegacyParams())
 // and sound_instrument.cpp (setupPatching())
-Refusal Playing::load(std::string_view text) {
+Refusal Playing::load(std::string_view text, bool plain) {
 	if (hasMissingEffect(text)) {
 		return Refusal::Effect;
 	}
@@ -85,8 +94,9 @@ Refusal Playing::load(std::string_view text) {
 			return Refusal::Damaged;
 		}
 	}
-	if (!sound.hosted_) {
-		return Refusal::NotHere; // the Deluge's own synths: their voices need more of the firmware than is here
+	auto const isPlain = [](Source const& source) { return source.oscType <= OscType::SAW && source.oscType != OscType::ANALOG_SQUARE; };
+	if (plain ? sound.hosted_ || sound.synthMode != SynthMode::SUBTRACTIVE || !std::ranges::all_of(sound.sources, isPlain) : !sound.hosted_) {
+		return Refusal::NotHere; // the Deluge's other synths: their voices need more of the firmware than is here
 	}
 
 	sound.outputMidiChannel = MIDI_CHANNEL_NONE; // a plugin plays, and sends no notes on

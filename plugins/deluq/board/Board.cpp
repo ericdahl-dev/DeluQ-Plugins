@@ -1,7 +1,7 @@
 // The board's engine behind DeluqEngine.h, for tests: the second engine beside firmware13/. It plays a preset as the board does. What it
 // doesn't do, and says so where it is asked:
 // - write a preset or a set (preset(), save(), rewritten()): all give nothing
-// - the Deluge's own synths (Playing.cpp refuses them), samples, MPE
+// - the Deluge's own synths but for a plain sound (PlainSound.h), and that only after takeDelugeSounds(); samples, MPE
 // - the grain and trio effects (refused too)
 // - the reverb: what a sound sends to it is dropped
 // - follow the host's song: an arpeggiator, LFO or delay that is synced has the tempo, but not the beat
@@ -36,9 +36,10 @@ public:
 		next_.reclaim();
 		board::Refusal why;
 		auto next = std::make_unique<Next>();
-		next->playing = Playing::read(text, why);
+		std::string missing;
+		next->playing = Playing::read(text, takesPlain_, why, missing);
 		if (why != board::Refusal::None) {
-			lastError_ = why == board::Refusal::NotHere  ? kNotOurs
+			lastError_ = why == board::Refusal::NotHere  ? takesPlain_ ? "This build for tests hasn't this sound's " + missing : kNotOurs
 			             : why == board::Refusal::Effect ? "This build for tests hasn't this preset's effect"
 			                                             : "This isn't a preset that can be read";
 			return why == board::Refusal::NotHere ? Read::NotOurs : Read::Damaged;
@@ -136,6 +137,8 @@ public:
 		midi_.clear();
 	}
 
+	void takeDelugeSounds() override { takesPlain_ = true; }
+
 	// Not done: this build writes nothing
 	std::string preset() override { return {}; }
 	void save(juce::MemoryBlock& state, std::string_view) override { state.reset(); }
@@ -151,7 +154,12 @@ private:
 	static Loaded whatWasLoaded(Next& next) {
 		Playing::Use const use(*next.playing);
 		auto const& slot = next.playing->sound().hosted_;
-		Loaded sound{.sound = next.number, .engine = slot.savedName()};
+		Loaded sound{.sound = next.number};
+		if (!slot) {
+			sound.positions.fill(kUnset);
+			return sound;
+		}
+		sound.engine = slot.savedName();
 		sound.synth = int(std::ranges::find(hosted::kEngines, slot.kind(), &hosted::EngineInfo::kind) - std::begin(hosted::kEngines));
 		auto* const set = next.playing->values().getUnpatchedParamSet();
 		for (int i = 0; i < kKnobs; i++) {
@@ -179,6 +187,9 @@ private:
 		}
 		Playing::Use const use(*now_.playing);
 		now_.playing->tempo(beatsPerMinute_);
+		if (!now_.playing->sound().hosted_) {
+			return; // the knobs do nothing for it
+		}
 		auto& set = *now_.playing->values().getUnpatchedParamSet();
 		for (int i = 0; i < kKnobs; i++) {
 			auto const control = controls_.control(i);
@@ -292,7 +303,7 @@ private:
 	mutable std::mutex mutex_; ///< for all but the audio thread
 	std::string name_, lastError_;
 	uint32_t sounds_ = 0;
-	bool isPrepared_ = false;
+	bool isPrepared_ = false, takesPlain_ = false;
 	deluge::vst::PresetHandoff<Next> next_;
 
 	// The audio thread's

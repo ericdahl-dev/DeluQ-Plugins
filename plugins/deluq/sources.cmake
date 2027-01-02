@@ -41,6 +41,7 @@ set(DELUQ_ENGINE_SOURCES
 if(DELUQ_BOARD_ENGINE)
     set(DELUQ_ENGINE_SOURCES
         "${CMAKE_CURRENT_LIST_DIR}/board/Board.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/board/PlainSound.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/board/Playing.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/firmware13/Synth.cpp"
     )

@@ -7,6 +7,7 @@
 #include "processing/sound/sound.h"
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace deluq::board {
@@ -36,8 +37,9 @@ enum class Refusal {
 /// One sound, from a preset's text to its samples. Made and freed off the audio thread; only one thread at a time works on it.
 class Playing {
 public:
-	/// Takes memory. Null if the text is refused.
-	static std::unique_ptr<Playing> read(std::string_view text, Refusal& why);
+	/// Takes memory. Null if the text is refused. `plain`: a plain sound of the Deluge's own is taken too; `missing` names what of it isn't
+	/// here.
+	static std::unique_ptr<Playing> read(std::string_view text, bool plain, Refusal& why, std::string& missing);
 	~Playing();
 
 	/// What the functions below need around them, once for several calls
@@ -63,7 +65,7 @@ public:
 
 private:
 	Playing() = default;
-	Refusal load(std::string_view text);
+	Refusal load(std::string_view text, bool plain);
 	ModelStackWithThreeMainThings* stack(char* memory);
 
 	struct Inside {
