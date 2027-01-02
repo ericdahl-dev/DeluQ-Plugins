@@ -31,6 +31,7 @@ public:
 	}
 	std::string exportDelugeXmlPreset() { return firmware().exportDelugeXmlPreset(); }
 	void resetToInitPatch() { firmware().resetToInitPatch(); }
+	void drainRetiredSnapshotsForUi() { firmware().drainRetiredSnapshotsForUi(); }
 	void flushPendingPresetForTesting() { firmware().flushPendingPresetForTesting(); }
 	std::string getPatchName() const { return firmware().getPatchName(); }
 	std::string getFirmwareBadge() const { return firmware().getFirmwareBadge(); }

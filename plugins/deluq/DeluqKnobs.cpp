@@ -136,9 +136,9 @@ Positions Knobs::positions() const {
 	for (size_t i = 0; i < size_t(kKnobs); i++) {
 		Knob::Word const word = knobs_[i]->word();
 		int32_t const read = read_[i].load(std::memory_order_relaxed);
-		now[i] = !word.set()                                                       ? kUnset
+		now[i] = !word.set()                                         ? kUnset
 		         : read != kUnset && hostValueOf(read) == word.value ? read
-		                                                                           : positionOf(word.value);
+		                                                             : positionOf(word.value);
 	}
 	return now;
 }
