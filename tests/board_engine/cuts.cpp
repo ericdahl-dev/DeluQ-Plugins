@@ -1,11 +1,11 @@
 // Plays a plain sound of the Deluge's own with its renders cut where the board's are and not where the plugin's are, to show whether that is
 // all there is between the two: a voice's levels go in steps of a render. Notes and tempo as for tests/trial_host.
 //   cuts <preset> <notes> <raw file> [<the board's raw file>]      at 44.1 kHz and PT_BPM, or 120
-// With the board's: looks for how many random numbers the board drew before its first note, as a song draws some while it is loaded: for the
-// nearest, as the ladder's floats needn't round alike on two processors.
-// The board ends a render at each tick of its timer, 48 of the song's, and at each note's start and end, and goes on from there in renders
-// of 64 (make_song.py's swing interval; audio_engine.cpp: tickSongFinalizeWindows() and getRenderSize(), with the offline codec's room of 32). The plugin's end at the multiples of
-// 64 samples and at each note's.
+// With the board's: looks for how many random numbers the board drew before its first note, as a song draws some while it is loaded, and
+// takes the nearest.
+// The board ends a render at each note's start and end and, for the two bars it plays, at each tick of its timer, which is 48 of the song's
+// (make_song.py's swing interval). It goes on from there in renders of 64 (audio_engine.cpp: tickSongFinalizeWindows(), getRenderSize()). The
+// plugin's renders end at the multiples of 64 samples and at each note's.
 #include "plugins/deluq/board/Playing.h"
 #include "util/functions.h"
 #include <cmath>
@@ -43,7 +43,7 @@ std::vector<StereoSample> play(std::string const& text, std::vector<Event> const
 			auto const [when, note, velocity] = events[next];
 			velocity > 0 ? playing->noteOn(note, velocity) : playing->noteOff(note);
 		}
-		ticks += int64_t(double(ticks) * perTick) <= at ? 48 : 0;
+		ticks += int64_t(double(ticks) * perTick) > at ? 0 : ticks < 2 * 384 ? 48 : 1 << 20;
 		int64_t const to = std::min({at + 64, int64_t(double(ticks) * perTick), next < events.size() ? events[next].at : end, end});
 		playing->render(std::span(out).subspan(size_t(at), size_t(to - at)));
 		at = to;
