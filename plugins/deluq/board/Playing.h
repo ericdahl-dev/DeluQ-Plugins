@@ -29,6 +29,7 @@ public:
 enum class Refusal {
 	None,
 	NotHere, ///< a sound, but of a kind that this build can't play
+	Effect,  ///< a synth's sound with an effect that this build hasn't
 	Damaged,
 };
 

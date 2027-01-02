@@ -20,6 +20,9 @@ played in Ableton Live 12 on one Mac, and in no other DAW.
   makes the sound through one file, `DeluqEngine.h`, and CI fails if anything goes past it (`tests/interface/check.py`).
 - Behind that file: `plugins/deluq/firmware13`, which drives the engine of the Deluge firmware 1.3 (`engine/deluge`) with the six synths in
   it, and `common`, the code between that engine and a host.
+- A second build of DeluQ, for tests alone, with the board's own engine behind that file (`plugins/deluq/board`, `engine/board`):
+  `cmake --preset linux-board-engine`. It fetches DeluQ at the commit in `engine/board/commit.txt` and plays the 303 to the same
+  samples as the board's build, which CI checks. It can't write a preset, and isn't to be installed.
 - The screens of the Deluge's own synths (`plugins/deluq/deluge_screens`). They are built and tested, but aren't in the plugin yet.
   `tests/interface/screens.txt` lists where they still go past the one file.
 

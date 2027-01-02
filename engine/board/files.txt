@@ -14,6 +14,7 @@ dsp/oscillators/basic_waves.cpp
 dsp/oscillators/oscillator.cpp
 dsp/oscillators/sine_osc.cpp
 dsp/trio/trio_fx.cpp
+gui/menu_item/value_scaling.cpp
 io/midi/learned_midi.cpp
 model/consequence/consequence.cpp
 model/fx/stutterer.cpp

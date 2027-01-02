@@ -26,6 +26,19 @@ void makeSharedTables() {
 		slot.set(hosted::Kind::BASS_303);
 	});
 }
+
+// The grain takes a second of audio from the memory for samples. And the firmware gives back either with `delete`, which on the Deluge is its
+// own memory's and here the computer's. As it makes them while it reads, they have to be seen before.
+bool hasMissingEffect(std::string_view text) {
+	constexpr std::string_view kTag = "modFXType";
+	for (size_t at = text.find(kTag); at != text.npos; at = text.find(kTag, at + 1)) {
+		size_t const value = text.find_first_not_of(" \t\r\n=\"'>", at + kTag.size());
+		if (value != text.npos && (text.substr(value).starts_with("grainFX") || text.substr(value).starts_with("trio"))) {
+			return true;
+		}
+	}
+	return false;
+}
 } // namespace
 
 std::unique_ptr<Playing> Playing::read(std::string_view text, Refusal& why) {
@@ -51,6 +64,9 @@ ModelStackWithThreeMainThings* Playing::stack(char* memory) {
 // As the board loads a song with this sound in it: storage_manager.cpp, song.cpp (resolveLoadedDistortionModes(), convertLegacyParams())
 // and sound_instrument.cpp (setupPatching())
 Refusal Playing::load(std::string_view text) {
+	if (hasMissingEffect(text)) {
+		return Refusal::Effect;
+	}
 	Use const use(*this);
 	inside_ = std::make_unique<Inside>();
 	auto& [song, sound] = *inside_;

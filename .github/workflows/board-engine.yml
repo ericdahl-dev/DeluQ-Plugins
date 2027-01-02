@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       others:
-        description: Also every other sound but the Deluge's own synths', for information
+        description: Also every other sound but those this build refuses, for information
         type: boolean
   push:
     branches: [board-engine]
@@ -132,7 +132,7 @@ jobs:
         run: |
           plugin=$(find build/linux-board-engine/plugins/deluq/board -name DeluqBoardForTests.vst3 -type d | head -1)
           python3 tests/board/sounds.py others
-          grep -L hostedEngine others/*.preset | xargs rm
+          { grep -L hostedEngine others/*.preset; grep -lE 'modFXType="(grainFX|trio)"' others/*.preset; } | xargs rm
           for sound in others/*.preset; do basename "$sound" .preset; done | xargs -P "$(nproc)" -I {} \
             xvfb-run -a tests/board/play_plugin.sh build/linux-board-engine/plugins/deluq/board/trial_host "$plugin" "$plugin" others plugin {}
       - uses: actions/upload-artifact@v4
@@ -186,7 +186,7 @@ jobs:
         run: |
           targets=board_engine_test
           if [ ${{ matrix.kind }} = asan ]; then targets="$targets DeluqBoardForTests_VST3 trial_host"; fi
-          cmake --build build/linux-${{ matrix.kind }} --target $targets
+          timeout 40m cmake --build build/linux-${{ matrix.kind }} --target $targets
       - uses: actions/cache/save@v6
         if: ${{ !cancelled() }}
         with:
@@ -224,7 +224,7 @@ jobs:
           if [ -d renders/played-by-board-others ]; then
             others=others
             python3 tests/board/sounds.py others
-            grep -L hostedEngine others/*.preset | xargs rm
+            { grep -L hostedEngine others/*.preset; grep -lE 'modFXType="(grainFX|trio)"' others/*.preset; } | xargs rm
             cp -n renders/played-by-board-others/* renders/played-by-board-named
           fi
           python3 tests/board/same.py renders/played-by-plugin renders/played-by-board-named sounds $others >table.md || status=$?

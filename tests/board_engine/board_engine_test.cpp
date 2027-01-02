@@ -154,6 +154,12 @@ void whatIsRefused() {
 	      "a sound of the Deluge's own synths is refused by its kind");
 	check(player.load("") == Read::Damaged && player.load("<kit></kit>") == Read::Damaged && player.load("no preset") == Read::Damaged,
 	      "what is no preset is refused");
+	for (std::string_view const effect : {"grainFX", "trio"}) {
+		std::string with(acid);
+		with.replace(with.find("modFXType=\"none\""), 16, "modFXType=\"" + std::string(effect) + "\"");
+		check(player.load(with) == Read::Damaged && player.engine->lastError().find("effect") != std::string::npos,
+		      "a 303 with the effect " + std::string(effect) + " is refused, and it says why");
+	}
 	for (size_t length = 0; length < acid.size(); length += 13) { // no end of it may hang or crash
 		player.load(acid.substr(0, length));
 	}

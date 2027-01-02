@@ -59,6 +59,9 @@ set_source_files_properties("${firmware}/model/sync.cpp" PROPERTIES COMPILE_OPTI
 # built for a computer. No multiplying and adding in one step, so that every computer's sums are the same.
 target_compile_options(BoardEngine PUBLIC -fsigned-char -fwrapv PRIVATE -ffp-contract=off -w -ffunction-sections -fdata-sections)
 target_link_libraries(BoardEngine PUBLIC Fm18pEngine argon etl::etl Microsoft.GSL::GSL PRIVATE deluge_sanitizer_options)
+if(DELUGE_VST_ENABLE_ASAN)
+    target_compile_options(BoardEngine PRIVATE -O1) # at -O2 the undefined-behavior checks take the compiler far more than 15 minutes
+endif()
 set_target_properties(BoardEngine PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS ON)
 # What is never reached isn't linked, and so may lack what it would need
 if(APPLE)

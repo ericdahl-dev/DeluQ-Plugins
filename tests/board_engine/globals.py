@@ -13,8 +13,8 @@ import subprocess
 import sys
 
 KNOWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_globals.txt")
-# Where a set's things are in it: written before main(), and read after it
-PLACE = re.compile(r"(guard variable for )?per_plugin::Place<.*>::offset$")
+# Where a set's things are in it, written before main() and read after it; and the compiler's own pointers to what an exception needs
+PLACE = re.compile(r"(guard variable for )?per_plugin::Place<.*>::offset$|DW\.ref\.")
 
 
 def changing(lines):

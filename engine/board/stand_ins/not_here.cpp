@@ -143,7 +143,6 @@ NOT_HERE("deluge::gui::View::getCurrentReverbPreset", _ZN6deluge3gui4View22getCu
 NOT_HERE("deluge::gui::View::getParameterNameFromModEncoder", _ZN6deluge3gui4View30getParameterNameFromModEncoderEiPc)
 NOT_HERE("deluge::gui::View::getReverbPresetDisplayName", _ZN6deluge3gui4View26getReverbPresetDisplayNameEi)
 NOT_HERE("deluge::gui::View::isClipContext", _ZN6deluge3gui4View13isClipContextEv)
-NOT_HERE("deluge::gui::computeCurrentValueForUnsignedMenuItem", _ZN6deluge3gui38computeCurrentValueForUnsignedMenuItemEj)
 NOT_HERE("deluge::gui::enterUIMode", _ZN6deluge3gui11enterUIModeEj)
 NOT_HERE("deluge::gui::exitUIMode", _ZN6deluge3gui10exitUIModeEj)
 NOT_HERE("deluge::gui::getRootUI", _ZN6deluge3gui9getRootUIEv)

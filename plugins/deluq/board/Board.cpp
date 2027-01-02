@@ -2,6 +2,7 @@
 // doesn't do, and says so where it is asked:
 // - write a preset or a set (preset(), save(), rewritten()): all give nothing
 // - the Deluge's own synths (Playing.cpp refuses them), samples, MPE
+// - the grain and trio effects (refused too)
 // - the reverb: what a sound sends to it is dropped
 // - follow the host's song: an arpeggiator, LFO or delay that is synced has the tempo, but not the beat
 // Of the six synths only the 303 is held to the board's samples (tests/board). The other five come with it and aren't checked by this.
@@ -37,7 +38,9 @@ public:
 		auto next = std::make_unique<Next>();
 		next->playing = Playing::read(text, why);
 		if (why != board::Refusal::None) {
-			lastError_ = why == board::Refusal::NotHere ? kNotOurs : "This isn't a preset that can be read";
+			lastError_ = why == board::Refusal::NotHere  ? kNotOurs
+			             : why == board::Refusal::Effect ? "This build for tests hasn't this preset's effect"
+			                                             : "This isn't a preset that can be read";
 			return why == board::Refusal::NotHere ? Read::NotOurs : Read::Damaged;
 		}
 		next->number = sounds_ = sounds_ >= kSounds ? 1 : sounds_ + 1;
