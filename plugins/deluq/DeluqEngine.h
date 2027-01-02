@@ -91,6 +91,11 @@ public:
 	virtual std::string preset() = 0;
 	/// What a set saves: the preset, what is around it and its samples. `more`: attributes of the shell's own, each with a space before it.
 	virtual void save(juce::MemoryBlock& state, std::string_view more) = 0;
+
+	// ---- the Deluge's own sounds, as a trial (tests/board_synth): an engine that hasn't them does nothing here
+	/// From now on load() takes them too, as far as the engine has them. Before any load. DeluQ doesn't ask for it: its window has no page
+	/// for them. Loaded::synth is -1 for one.
+	virtual void takeDelugeSounds() {}
 };
 
 /// One of the places of a knob that is a map of models.

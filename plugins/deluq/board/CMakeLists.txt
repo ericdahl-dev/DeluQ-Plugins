@@ -43,6 +43,7 @@ target_link_libraries(DeluqBoardForTests
 )
 
 include(${CMAKE_SOURCE_DIR}/tests/trial_host/trial_host.cmake)
+add_subdirectory(${CMAKE_SOURCE_DIR}/tests/board_synth board_synth)
 
 # What the audio thread may not do, and copies side by side
 add_executable(board_engine_test

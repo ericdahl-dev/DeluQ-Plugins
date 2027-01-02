@@ -18,6 +18,7 @@ on:
       - common/**
       - tests/board/**
       - tests/board_engine/**
+      - tests/board_synth/**
       - tests/trial_host/**
       - .github/workflows/board-engine.yml
       - .github/workflows/play-board.yml
@@ -59,6 +60,14 @@ jobs:
       name: named
       commit: ${{ needs.named.outputs.commit }}
       sounds: "303"
+
+  board-deluge:
+    needs: named
+    uses: ./.github/workflows/play-board.yml
+    with:
+      name: deluge
+      commit: ${{ needs.named.outputs.commit }}
+      sounds: deluge
 
   board-others:
     needs: named
@@ -106,7 +115,7 @@ jobs:
         id: build
         run: |
           status=0
-          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 trial_host board_engine_test engine_time -- -k 0 >build.log 2>&1 || status=$?
+          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 DelugeSynthBoardForTests_VST3 trial_host board_engine_test engine_time -- -k 0 >build.log 2>&1 || status=$?
           grep -E 'error|undefined reference|FAILED|multiple definition' build.log | sort | uniq -c | sort -rn | head -150 || true
           tail -5 build.log
           exit "$status"
@@ -138,6 +147,14 @@ jobs:
           mkdir -p plugin
           for sound in sounds/*.preset; do
             xvfb-run -a tests/board/play_plugin.sh build/linux-board-engine/plugins/deluq/board/trial_host "$plugin" "$plugin" sounds plugin "$(basename "$sound" .preset)"
+          done
+      - name: Play the Deluge's own
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          plugin=$(find build/linux-board-engine/plugins/deluq/board -name DelugeSynthBoardForTests.vst3 -type d | head -1)
+          python3 tests/board/sounds.py deluge deluge
+          for sound in deluge/*.preset; do
+            xvfb-run -a tests/board/play_plugin.sh build/linux-board-engine/plugins/deluq/board/trial_host "$plugin" "$plugin" deluge plugin "$(basename "$sound" .preset)"
           done
       - name: Play the others
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.others }}
@@ -219,7 +236,7 @@ jobs:
           done
 
   compare:
-    needs: [plugin, board, board-others]
+    needs: [plugin, board, board-deluge, board-others]
     if: ${{ !cancelled() && needs.board.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -241,4 +258,13 @@ jobs:
           fi
           python3 tests/board/same.py renders/played-by-plugin renders/played-by-board-named sounds $others >table.md || status=$?
           tee -a "$GITHUB_STEP_SUMMARY" <table.md
+          exit "$status"
+      - name: Compare the Deluge's own
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/board/sounds.py deluge deluge-gate
+          python3 tests/board/sounds.py information deluge-information
+          status=0
+          python3 tests/board/same.py renders/played-by-plugin renders/played-by-board-deluge deluge information >deluge.md || status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" <deluge.md
           exit "$status"

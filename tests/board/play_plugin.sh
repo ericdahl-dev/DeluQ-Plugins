@@ -10,6 +10,7 @@ if [ "${6:-}" ]; then
 	name=$6
 	grep -q hostedEngine "$sounds/$name.preset" || plugin=$3
 	raw=$out/$name
+	if [ -e "$sounds/$name.bpm" ]; then PT_BPM=$(cat "$sounds/$name.bpm"); export PT_BPM; fi
 	# Two bars at 120 BPM and a second, as play_board.sh, and a little more for the latency
 	"$host" synth "$plugin" 44100 512 5.1 one "$sounds/$name.preset" "$sounds/$name.notes" "$raw.raw" 2>"$raw.log"
 	"$host" synth "$plugin" 44100 64,700,1,333 5.1 one "$sounds/$name.preset" "$sounds/$name.notes" "$raw.uneven" 2>>"$raw.log"
