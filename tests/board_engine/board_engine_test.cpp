@@ -104,14 +104,21 @@ std::vector<float> alone(std::string_view xml, int seed) {
 }
 
 void noMemoryOnTheAudioThread() {
-	{ // that it sees one
+	auto const sounds = ofThe303();
+	// That it sees what is taken here, in the C++ library, which is a file of its own, and in the engine
+	auto const seen = [](auto const& take) {
 		deluge::vst::resetRtAllocViolationCounts();
 		deluge::vst::RtAllocGuard const guard;
-		::operator delete(::operator new(1));
-	}
-	bool const sees = deluge::vst::getRtAllocViolationCount() > 0;
+		take();
+		return deluge::vst::getRtAllocViolationCount();
+	};
+	uint64_t const here = seen([] { ::operator delete(::operator new(1)); }), library = seen([] { std::string().append(1000, 'x'); }),
+	               engine = seen([&] { Player().load(sounds[0]); });
+	bool const sees = deluge::vst::hasGlobalNewRtTrap();
+	check(!sees || (here == 1 && library > 0 && engine > 10),
+	      "the trap sees memory taken here " + std::to_string(here) + " times, in the C++ library " + std::to_string(library) + ", by a load "
+	          + std::to_string(engine) + (sees ? "" : " (none in this build: a sanitizer has the allocator)"));
 	deluge::vst::resetRtAllocViolationCounts();
-	auto const sounds = ofThe303();
 	float least = 1;
 	for (double const rate : {44100., 48000., 96000.}) {
 		Player player;

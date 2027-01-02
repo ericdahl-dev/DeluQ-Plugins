@@ -277,6 +277,84 @@ jobs:
           key: ccache-engine-board-mac-${{ matrix.kind }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: No memory on the audio thread, copies at once, refusals
         run: $of/board_engine_test tests/board/saved.preset
+      - name: The page for a plain sound, its pictures and a WAV
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        run: $(find $of -name board_page_test -type f) page
+      - name: No variables that plugins share but those known
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        run: |
+          (cd tests/board_engine && python3 -m unittest -v globals_test)
+          python3 tests/board_engine/globals.py build/mac/engine/board/libBoardEngine.a build/mac/engine/board/hosted/libFm18pEngine.a
+      - name: Play the 303 and the Deluge's own
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        run: |
+          python3 tests/board/sounds.py sounds 303
+          python3 tests/board/sounds.py deluge deluge
+          mkdir plugin
+          for job in sounds:DeluqBoardForTests deluge:DelugeSynthBoardForTests; do
+            plugin=$(find $of -name "${job#*:}.vst3" -type d | head -1)
+            for sound in "${job%:*}"/*.preset; do
+              tests/board/play_plugin.sh $of/trial_host "$plugin" "$plugin" "${job%:*}" plugin "$(basename "$sound" .preset)"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        with:
+          name: played-on-mac
+          path: plugin
+      - name: Pack the app
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        run: |
+          mkdir out
+          cp -R "$(find $of -name DelugeSynthBoardForTests.app -type d)" out/
+          cp LICENSE NOTICE.md out/
+          codesign --force --deep --sign - out/DelugeSynthBoardForTests.app
+          ditto -c -k out deluge-synth-for-tests-mac.zip
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        with:
+          name: deluge-synth-for-tests-mac
+          path: deluge-synth-for-tests-mac.zip
+      # It holds a note by itself, writes how loud that was and ends
+      - name: The app starts and plays
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        timeout-minutes: 3
+        run: |
+          DELUGE_SYNTH_REPORT="$PWD/report.txt" out/DelugeSynthBoardForTests.app/Contents/MacOS/DelugeSynthBoardForTests &
+          for i in $(seq 1 60); do [ -s report.txt ] && break; sleep 1; done
+          cat report.txt
+          wait $!
+      # As on Linux: a table, and no limit
+      - name: The time it takes, and the older engine's
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        run: |
+          cmake --preset macos-release >configure.log || { tail -50 configure.log; exit 1; }
+          cmake --build build/macos-release --target engine_time >time.log 2>&1 || { grep -E 'error|Undefined' time.log | head -50; exit 1; }
+          sysctl -n machdep.cpu.brand_string
+          tests/board_engine/compare_time.py "$(find build/macos-release -name engine_time -type f)" "$(find build/mac -name engine_time -type f)" 15 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # No limit, as for Linux below
+  compare-mac:
+    needs: [mac, board, board-deluge]
+    if: ${{ !cancelled() && needs.board.result == 'success' && needs.board-deluge.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: played-*
+          path: renders
+      - name: Compare
+        run: |
+          python3 tests/board/sounds.py sounds 303
+          python3 tests/board/sounds.py deluge deluge-gate
+          status=0
+          python3 tests/board/same.py renders/played-on-mac renders/played-by-board-named sounds >table.md || status=$?
+          python3 tests/board/same.py renders/played-on-mac renders/played-by-board-deluge deluge >>table.md || status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" <table.md
+          exit "$status"
 
   # The same program under the address and undefined-behavior sanitizers, and under the thread sanitizer. The first plays the 303 in the plugin too
   sanitizers:

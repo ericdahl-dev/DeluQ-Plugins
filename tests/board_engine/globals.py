@@ -33,6 +33,17 @@ def changing(lines):
     return names
 
 
+def changing_on_mac(lines):
+    """The same among `nm -m`'s lines on a Mac, after c++filt."""
+    names = set()
+    for line in lines:
+        match = re.match(r"[0-9a-f]+ \((?:__DATA,__(?:data|bss|common)|common)\) .*?external (?:\[[^]]*\] )*(.*)", line)
+        name = match and re.sub(r"^_(?!_)", "", match.group(1))
+        if name and not PLACE.match(name) and not re.match(r"[lL]_", name):
+            names.add(name)
+    return names
+
+
 def known(text):
     return {line.split("  ")[0] for line in text.splitlines() if line and not line.startswith("#")}
 
@@ -42,10 +53,16 @@ def main(arguments):
         sys.exit(__doc__)
     found = set()
     for path in arguments:
-        listed = subprocess.run(["objdump", "--syms", "-C", path], check=True, capture_output=True, text=True).stdout.splitlines()
-        if not changing(listed) and not any("\t" in line for line in listed):
+        if sys.platform == "darwin":
+            listed = subprocess.run(["nm", "-m", path], check=True, capture_output=True).stdout
+            listed = subprocess.run(["c++filt"], input=listed, check=True, capture_output=True).stdout.decode().splitlines()
+            here, any_symbol = changing_on_mac(listed), any("external" in line for line in listed)
+        else:
+            listed = subprocess.run(["objdump", "--syms", "-C", path], check=True, capture_output=True, text=True).stdout.splitlines()
+            here, any_symbol = changing(listed), any("\t" in line for line in listed)
+        if not any_symbol:
             sys.exit(f"{path}: no symbols")
-        found |= changing(listed)
+        found |= here
     with open(KNOWN, encoding="utf-8") as file:
         expected = known(file.read())
     for name in sorted(found - expected):
