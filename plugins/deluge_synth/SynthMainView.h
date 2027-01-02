@@ -13,7 +13,7 @@
 #include "common/ui/osc_wave_display.h"
 #include "common/ui/rgb_pad_button.h"
 #include "plugins/deluge_synth/ModMatrixPanel.h"
-#include "plugins/deluq/DeluqShell.h"
+#include "plugins/deluq/firmware13/Firmware13.h"
 #include <array>
 #include <functional>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -37,7 +37,7 @@ public:
 		TabGlb = 4,
 	};
 
-	explicit SynthMainView(SynthProcessor& processor);
+	explicit SynthMainView(Firmware13& processor);
 	~SynthMainView() override;
 
 	void selectTab(int tabIndex);
@@ -154,7 +154,7 @@ private:
 	void refreshDynamicVisibilityAndVisualizers(const PatchCableSnapshot& snap);
 	void updateHoverReadout(ui::DelugeKnob& knob);
 
-	SynthProcessor& processor_;
+	Firmware13& processor_;
 	juce::TabbedComponent tabs_{juce::TabbedButtonBar::TabsAtTop};
 
 	// 5 tab pages

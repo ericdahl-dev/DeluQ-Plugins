@@ -1,6 +1,6 @@
 # What tests DeluQ and only DeluQ: a file of its own, beside the tests that came from deluge-vst in CMakeLists.txt.
 
-# DeluQ's plugin: the same sources with DELUQ_PLUGIN (../plugins/deluq)
+# DeluQ's plugin (../plugins/deluq)
 add_executable(deluq_plugin_tests
     unit/deluq_plugin_test.cpp
     unit/deluq_drum_settings_test.cpp
@@ -10,20 +10,11 @@ add_executable(deluq_plugin_tests
     unit/deluq_review_test.cpp
     unit/deluq_window_test.cpp
     rt_safety/rt_global_new_trap.cpp
-    ../plugins/deluq/DeluqAsked.cpp
-    ../plugins/deluq/DeluqEditor.cpp
-    ../plugins/deluq/DeluqFace.cpp
-    ../plugins/deluq/DeluqHelp.cpp
-    ../plugins/deluq/DeluqKnobs.cpp
-    ../plugins/deluq/DeluqModel.cpp
-    ../plugins/deluq/DeluqPen.cpp
-    ../plugins/deluq/DeluqPlugin.cpp
-    ../plugins/deluq/DeluqPresetList.cpp
-    ../plugins/deluq/DeluqWindow.cpp
-    ../plugins/deluq/DeluqWords.cpp
-    ../plugins/deluq/DeluqShell.cpp
+    ${DELUQ_PLUGIN_SOURCES}
+    ${DELUQ_SHELL_SOURCES}
+    ${DELUQ_ENGINE_SOURCES}
 )
-target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 DELUQ_VERSION="${PROJECT_VERSION}" JucePlugin_Name="DeluQ"
+target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_VERSION="${PROJECT_VERSION}" JucePlugin_Name="DeluQ"
     DELUGE_VST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 target_include_directories(deluq_plugin_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq)
 target_link_libraries(deluq_plugin_tests PRIVATE DeluqFonts DeluqPresets deluge_vst_common Catch2::Catch2WithMain deluge_build_options)

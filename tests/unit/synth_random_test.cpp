@@ -1,4 +1,4 @@
-#include "plugins/deluq/DeluqShell.h"
+#include "tests/deluge_synth/SynthProcessor.h"
 #include "random_session.h"
 #include <catch2/catch_test_macros.hpp>
 

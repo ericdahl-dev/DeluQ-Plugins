@@ -1,7 +1,8 @@
 // For DeluQ's tests: a clock that they set, a host that notes what it is told, and the plugin's sound.
 #pragma once
-#include "plugins/deluq/DeluqShell.h"
+#include "plugins/deluq/DeluqPlugin.h"
 #include "plugins/deluq/DeluqPresetList.h"
+#include "plugins/deluq/firmware13/Firmware13.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -12,7 +13,12 @@
 #include <vector>
 
 namespace deluq_test {
-using deluge::vst::SynthProcessor;
+using deluq::Plugin;
+
+/// The engine behind the interface, for what no shell asks of it.
+inline deluge::vst::Firmware13& firmware(Plugin& plugin) {
+	return static_cast<deluge::vst::Firmware13&>(plugin.engine());
+}
 
 inline uint32_t time = 100000;
 struct Clock {
@@ -25,7 +31,7 @@ struct Clock {
 
 /// What the host hears: "3 = 0.25", "3 [" and "3 ]" for a gesture. Knobs from 1.
 struct Host final : juce::AudioProcessorListener {
-	explicit Host(SynthProcessor& plugin) : plugin_(plugin) { plugin.addListener(this); }
+	explicit Host(Plugin& plugin) : plugin_(plugin) { plugin.addListener(this); }
 	~Host() override { plugin_.removeListener(this); }
 	void audioProcessorParameterChanged(juce::AudioProcessor*, int index, float value) override {
 		heard.push_back(std::to_string(index + 1) + " =");
@@ -39,7 +45,7 @@ struct Host final : juce::AudioProcessorListener {
 	std::array<float, 8> values{};
 
 private:
-	SynthProcessor& plugin_;
+	Plugin& plugin_;
 };
 
 inline int presetNamed(std::string const& synth, std::string const& name) {
@@ -48,23 +54,23 @@ inline int presetNamed(std::string const& synth, std::string const& name) {
 	REQUIRE(at != all.end());
 	return int(at - all.begin());
 }
-inline std::string saved(SynthProcessor& plugin) {
+inline std::string saved(Plugin& plugin) {
 	juce::MemoryBlock state;
 	plugin.getStateInformation(state);
 	return {static_cast<char const*>(state.getData()), state.getSize()};
 }
-inline void load(SynthProcessor& plugin, std::string const& state) {
+inline void load(Plugin& plugin, std::string const& state) {
 	plugin.setStateInformation(state.data(), int(state.size()));
 }
 /// The window's hand: one hold, one value.
-inline void turn(SynthProcessor& plugin, int knob, float value) {
-	auto& model = plugin.deluq().model;
+inline void turn(Plugin& plugin, int knob, float value) {
+	auto& model = plugin.model;
 	model.begin(knob);
 	model.turn(knob, value);
 	model.end(knob);
 }
 /// The host's, as JUCE's VST3 wrapper gives it.
-inline void automate(SynthProcessor& plugin, int knob, float value) {
+inline void automate(Plugin& plugin, int knob, float value) {
 	auto& parameter = *plugin.getParameters()[knob];
 	if (!juce::approximatelyEqual(parameter.getValue(), value)) {
 		parameter.setValue(value);
@@ -73,7 +79,7 @@ inline void automate(SynthProcessor& plugin, int knob, float value) {
 
 struct Played {
 	std::vector<float> audio;
-	void block(SynthProcessor& plugin, juce::MidiBuffer& midi, int frames = 512) {
+	void block(Plugin& plugin, juce::MidiBuffer& midi, int frames = 512) {
 		juce::AudioBuffer<float> buffer(2, frames);
 		buffer.clear();
 		plugin.processBlock(buffer, midi);
@@ -92,7 +98,7 @@ struct Played {
 	}
 };
 /// Two seconds with a note held for the first.
-inline std::vector<float> played(SynthProcessor& plugin, int note = 60) {
+inline std::vector<float> played(Plugin& plugin, int note = 60) {
 	plugin.prepareToPlay(44100.0, 512);
 	Played all;
 	juce::MidiBuffer midi;

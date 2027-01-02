@@ -16,7 +16,8 @@ constexpr int kInitArmedTicks = 3 * kTimerHz;
 
 } // namespace
 
-SynthEditor::SynthEditor(SynthProcessor& proc) : AudioProcessorEditor(proc), processor_(proc) {
+SynthEditor::SynthEditor(juce::AudioProcessor& plugin, Firmware13& firmware)
+    : AudioProcessorEditor(plugin), processor_(firmware) {
 	setLookAndFeel(&lookAndFeel_);
 	setResizable(true, true);
 	setResizeLimits(680, 440, 1920, 1200);

@@ -1,4 +1,4 @@
-// The second synth: of the same kind as the one that plays, with the same record and the same knobs, asked for names, texts, places and
+// The second synth (Synth in DeluqEngine.h): of the same kind as the one that plays, with the same record and the same knobs, asked for names, texts, places and
 // what is idle, and never rendered. The one that plays is the audio thread's alone. A lock of its own, which nothing else is taken under
 // and the audio thread never takes, so that a host may ask for a text from any other thread.
 #pragma once
@@ -25,15 +25,10 @@ struct Shown {
 	bool operator==(Shown const&) const = default;
 };
 
-/// One of the places of a knob that is a map of models.
-struct Place {
-	std::string group, name, line;
-};
-
 class Asked final : public Knob::Texts {
 public:
-	/// Another sound: of `playing`, whose record is read here. Gives what each knob shows.
-	std::array<float, kKnobs> load(hosted::Slot const& playing, Knobs::Positions const& positions);
+	/// Another sound, whose record is read here. Gives what each knob shows.
+	std::array<float, kKnobs> load(Loaded const& playing);
 	/// No synth: a sound this version can't play.
 	void clear();
 
@@ -54,7 +49,7 @@ private:
 	void follow(Knobs const& knobs) const;
 
 	mutable std::mutex mutex_;
-	mutable hosted::Slot slot_;
+	std::unique_ptr<Synth> const synth_ = makeSynth();
 };
 
 } // namespace deluq

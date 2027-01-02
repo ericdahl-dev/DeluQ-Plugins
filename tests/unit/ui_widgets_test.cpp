@@ -20,7 +20,7 @@
 #include "host_shim/engine_context.h"
 #include "host_shim/model/song/song.h"
 #include "host_shim/vst_sound.h"
-#include "plugins/deluq/DeluqShell.h"
+#include "tests/deluge_synth/SynthProcessor.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

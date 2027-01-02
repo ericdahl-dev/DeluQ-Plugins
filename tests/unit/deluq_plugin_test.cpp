@@ -1,7 +1,8 @@
 // DeluQ's plugin, as a host uses it: what it plays when it is new, which presets it takes, and that a saved set has its sound.
 #include "DeluqEditor.h"
 #include "DeluqPresetList.h"
-#include "plugins/deluq/DeluqShell.h"
+#include "plugins/deluq/DeluqPlugin.h"
+#include "plugins/deluq/firmware13/Firmware13.h"
 #include <algorithm>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>
@@ -16,11 +17,11 @@
 #include <string>
 #include <vector>
 
-using deluge::vst::SynthProcessor;
+using deluq::Plugin;
 
 namespace {
 /// Two seconds, with a note held for the first.
-std::vector<float> played(SynthProcessor& plugin, int note = 60) {
+std::vector<float> played(Plugin& plugin, int note = 60) {
 	constexpr int kBlock = 512;
 	plugin.prepareToPlay(44100.0, kBlock);
 	juce::AudioBuffer<float> audio(2, kBlock);
@@ -58,15 +59,15 @@ std::string fixture(char const* name) {
 
 TEST_CASE("DeluQ: a new one plays FM1-8P's SOUNDTRACK", "[deluq]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
+	Plugin plugin;
 	CHECK(plugin.getName() == "DeluQ");
-	CHECK(plugin.getPatchName() == "T17 SOUNDTRACK");
-	CHECK(plugin.getLastErrorText().empty());
+	CHECK(plugin.engine().name() == "T17 SOUNDTRACK");
+	CHECK(plugin.engine().lastError().empty());
 	auto const heard = played(plugin);
 	CHECK(loudest(heard) > 0.01f);
 
-	SynthProcessor other;
-	REQUIRE(other.loadDelugeXmlPreset(deluq::firstPreset().xml, deluq::firstPreset().name) == Error::NONE);
+	Plugin other;
+	REQUIRE(other.model.load(deluq::firstPreset().xml, deluq::firstPreset().name) == deluq::Read::Ok);
 	CHECK(played(other) == heard);
 }
 
@@ -76,9 +77,9 @@ TEST_CASE("DeluQ: every preset that comes with it loads and sounds", "[deluq]") 
 	for (auto const& preset : deluq::presets()) {
 		INFO(preset.synth << " " << preset.name);
 		count[preset.synth]++;
-		SynthProcessor plugin;
-		REQUIRE(plugin.loadDelugeXmlPreset(preset.xml, preset.name) == Error::NONE);
-		CHECK(plugin.getPatchName() == preset.name);
+		Plugin plugin;
+		REQUIRE(plugin.model.load(preset.xml, preset.name) == deluq::Read::Ok);
+		CHECK(plugin.engine().name() == preset.name);
 		CHECK(loudest(played(plugin)) > 0.001f);
 	}
 	CHECK(count == std::map<std::string, int>{{"FM1-8P", 32}, {"303", 5}, {"MINI", 8}, {"DRUM", 18}, {"RXL", 15}, {"M24", 32}});
@@ -88,20 +89,20 @@ TEST_CASE("DeluQ: every preset that comes with it loads and sounds", "[deluq]") 
 TEST_CASE("DeluQ: a preset of the Deluge's own synths is refused, and what plays goes on", "[deluq]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const& acid = *std::ranges::find(deluq::presets(), std::string("A02 ACID"), &deluq::Preset::name);
-	SynthProcessor untouched;
-	REQUIRE(untouched.loadDelugeXmlPreset(acid.xml, acid.name) == Error::NONE);
+	Plugin untouched;
+	REQUIRE(untouched.model.load(acid.xml, acid.name) == deluq::Read::Ok);
 	auto const asBefore = played(untouched, 40);
 	for (char const* const name : {"fm_bass.xml", "dx7_epiano.xml", "va_subtractive_lead.xml"}) {
 		INFO(name);
 		REQUIRE(!fixture(name).empty());
-		SynthProcessor plugin;
-		REQUIRE(plugin.loadDelugeXmlPreset(acid.xml, acid.name) == Error::NONE);
-		CHECK(plugin.loadDelugeXmlPreset(fixture(name), name) != Error::NONE);
-		CHECK(plugin.getLastErrorText() == deluq::kNotOurs);
-		CHECK(plugin.getPatchName() == "A02 ACID");
+		Plugin plugin;
+		REQUIRE(plugin.model.load(acid.xml, acid.name) == deluq::Read::Ok);
+		CHECK(plugin.model.load(fixture(name), name) != deluq::Read::Ok);
+		CHECK(plugin.engine().lastError() == deluq::kNotOurs);
+		CHECK(plugin.engine().name() == "A02 ACID");
 		CHECK(played(plugin, 40) == asBefore);
-		REQUIRE(plugin.loadDelugeXmlPreset(acid.xml, acid.name) == Error::NONE);
-		CHECK(plugin.getLastErrorText().empty());
+		REQUIRE(plugin.model.load(acid.xml, acid.name) == deluq::Read::Ok);
+		CHECK(plugin.engine().lastError().empty());
 	}
 }
 
@@ -112,16 +113,16 @@ TEST_CASE("DeluQ: a saved set has its sound, and the preset's name", "[deluq]") 
 		auto const& preset = *std::ranges::find(deluq::presets(), std::string(name), &deluq::Preset::name);
 		juce::MemoryBlock saved;
 		{
-			SynthProcessor plugin;
-			REQUIRE(plugin.loadDelugeXmlPreset(preset.xml, preset.name) == Error::NONE);
+			Plugin plugin;
+			REQUIRE(plugin.model.load(preset.xml, preset.name) == deluq::Read::Ok);
 			plugin.getStateInformation(saved);
 		}
-		SynthProcessor direct;
-		REQUIRE(direct.loadDelugeXmlPreset(preset.xml, preset.name) == Error::NONE);
-		SynthProcessor again;
+		Plugin direct;
+		REQUIRE(direct.model.load(preset.xml, preset.name) == deluq::Read::Ok);
+		Plugin again;
 		again.setStateInformation(saved.getData(), int(saved.getSize()));
-		CHECK(again.getPatchName() == name);
-		CHECK(again.getLastErrorText().empty());
+		CHECK(again.engine().name() == name);
+		CHECK(again.engine().lastError().empty());
 		CHECK(played(again, 48) == played(direct, 48));
 	}
 }
@@ -131,7 +132,7 @@ TEST_CASE("DeluQ: a saved set has its sound, and the preset's name", "[deluq]") 
 // them again to make a test pass, or those sets are what breaks.
 TEST_CASE("DeluQ: its parameters keep their numbers, names and ranges", "[deluq][saved]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
+	Plugin plugin;
 	std::vector<std::string> now;
 	for (auto* const parameter : plugin.getParameters()) {
 		auto* const ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter);
@@ -187,11 +188,11 @@ TEST_CASE("DeluQ: a set saved by an earlier DeluQ has its sound, and is saved ag
 		INFO(file);
 		auto const& preset = *std::ranges::find(deluq::presets(), name, &deluq::Preset::name);
 		if (write) { // the preset with a filter and a delay of the Deluge's set by hand
-			SynthProcessor plugin;
-			REQUIRE(plugin.loadDelugeXmlPreset(preset.xml, preset.name) == Error::NONE);
+			Plugin plugin;
+			REQUIRE(plugin.model.load(preset.xml, preset.name) == deluq::Read::Ok);
 			for (auto const& [id, to] : std::map<char const*, float>{{"lpf_freq", 0.6f}, {"delay_feedback", 0.4f}}) {
-				REQUIRE(plugin.getApvts().getParameter(id) != nullptr);
-				plugin.getApvts().getParameter(id)->setValueNotifyingHost(to);
+				REQUIRE(static_cast<deluge::vst::Firmware13&>(plugin.engine()).getApvts().getParameter(id) != nullptr);
+				static_cast<deluge::vst::Firmware13&>(plugin.engine()).getApvts().getParameter(id)->setValueNotifyingHost(to);
 			}
 			(void)played(plugin);
 			juce::MemoryBlock saved;
@@ -200,10 +201,10 @@ TEST_CASE("DeluQ: a set saved by an earlier DeluQ has its sound, and is saved ag
 		}
 		std::string const set = fixture(file.c_str());
 		REQUIRE(!set.empty());
-		SynthProcessor plugin;
+		Plugin plugin;
 		plugin.setStateInformation(set.data(), int(set.size()));
-		CHECK(plugin.getPatchName() == name);
-		CHECK(plugin.getLastErrorText().empty());
+		CHECK(plugin.engine().name() == name);
+		CHECK(plugin.engine().lastError().empty());
 		juce::MemoryBlock again;
 		plugin.getStateInformation(again);
 		// The output's trim of 0 dB comes back from the host's 0 to 1 as 0.0000007 on 64-bit ARM; all else is the same text
@@ -220,8 +221,8 @@ TEST_CASE("DeluQ: a set saved by an earlier DeluQ has its sound, and is saved ag
 		for (float const sample : heard) {
 			sum = (sum ^ std::bit_cast<uint32_t>(sample + 0.0f)) * 1099511628211ull;
 		}
-		SynthProcessor plain;
-		REQUIRE(plain.loadDelugeXmlPreset(preset.xml, preset.name) == Error::NONE);
+		Plugin plain;
+		REQUIRE(plain.model.load(preset.xml, preset.name) == deluq::Read::Ok);
 		CHECK(played(plain, 48) != heard);
 		if (write) {
 			written << file << " " << sum << "\n";
@@ -239,8 +240,8 @@ TEST_CASE("DeluQ: a note is as late as the plugin says, at every rate and block 
 	auto const& kick = *std::ranges::find(deluq::presets(), std::string("R01 KICK"), &deluq::Preset::name);
 	constexpr double kSentAt = 0.1; // seconds
 	auto const heardAfter = [&](double rate, int block) {
-		SynthProcessor plugin;
-		REQUIRE(plugin.loadDelugeXmlPreset(kick.xml, kick.name) == Error::NONE);
+		Plugin plugin;
+		REQUIRE(plugin.model.load(kick.xml, kick.name) == deluq::Read::Ok);
 		plugin.prepareToPlay(rate, block);
 		int const sentAt = int(std::lround(kSentAt * rate));
 		juce::AudioBuffer<float> audio(2, block);
@@ -274,7 +275,7 @@ TEST_CASE("DeluQ: a note is as late as the plugin says, at every rate and block 
 
 TEST_CASE("DeluQ: its window opens, and takes a preset dropped on it", "[deluq]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
+	Plugin plugin;
 	std::unique_ptr<juce::AudioProcessorEditor> const editor(plugin.createEditor());
 	auto* const window = dynamic_cast<deluq::DeluqEditor*>(editor.get());
 	REQUIRE(window != nullptr);
@@ -286,6 +287,6 @@ TEST_CASE("DeluQ: its window opens, and takes a preset dropped on it", "[deluq]"
 	CHECK(window->isInterestedInFileDrag(dropped));
 	CHECK_FALSE(window->isInterestedInFileDrag({"loop.wav"}));
 	window->filesDropped(dropped, 0, 0);
-	CHECK(plugin.getPatchName() == file.getFile().getFileNameWithoutExtension().toStdString());
-	CHECK(plugin.getLastErrorText().empty());
+	CHECK(plugin.engine().name() == file.getFile().getFileNameWithoutExtension().toStdString());
+	CHECK(plugin.engine().lastError().empty());
 }

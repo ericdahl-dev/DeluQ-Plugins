@@ -7,8 +7,11 @@ on:
     paths:
       - engine/**
       - common/**
-      - plugins/deluq/*.cpp
-      - plugins/deluq/*.h
+      - plugins/deluq/DeluqEngine.h
+      - plugins/deluq/DeluqKnobs.*
+      - plugins/deluq/DeluqModel.*
+      - plugins/deluq/DeluqPlugin.*
+      - plugins/deluq/DeluqShell.*
       - plugins/deluq/firmware13/**
       - tests/sounds/compare.sh
       - .github/workflows/compare-sounds.yml
@@ -66,6 +69,7 @@ jobs:
           echo "$(git log -1 --format='%h %s' "$base") against $(git log -1 --format='%h %s' "$change")" | tee what.txt
           for side in base change; do
             git checkout -q "${!side}"
+            # Some older commits don't build their tests without it; a newer one has no such option, and says only that
             cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON
             cmake --build --preset linux-release --target DeluQ_VST3 trial_host
             mkdir "$side"

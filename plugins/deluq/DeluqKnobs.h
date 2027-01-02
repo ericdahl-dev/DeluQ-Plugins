@@ -1,20 +1,15 @@
 // The eight knobs that a host sees: DeluQ's only parameters (engine/hosted/README.md, "Numbers for a host", which rules).
 //
-// Which thread may do what: setValue() comes from any thread, the audio thread too, so it takes no lock and no memory. play() is the
-// audio thread's. All else is for the other threads.
+// Which thread may do what: setValue() comes from any thread, the audio thread too, so it takes no lock and no memory. control()
+// is the audio thread's. All else is for the other threads.
 #pragma once
-#include "hosted/numbered_values.h"
+#include "DeluqEngine.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-class UnpatchedParamSet;
-class ParamManager;
-
 namespace deluq {
-
-inline constexpr int kKnobs = hosted::Engine::kControls;
 
 /// Who set a knob. For Put back, which offers what the player, the host or the set would lose, but not what a preset brings.
 enum class Who : uint8_t { Nobody, Window, Host, Set, Preset };
@@ -84,7 +79,7 @@ private:
 	static_assert(std::atomic<uint64_t>::is_always_lock_free);
 };
 
-class Knobs {
+class Knobs final : public Controls {
 public:
 	/// Gives the host its eight parameters; the plugin owns them.
 	Knobs(juce::AudioProcessor& plugin, Knob::Texts const& texts);
@@ -92,17 +87,16 @@ public:
 	Knob& operator[](int knob) { return *knobs_[size_t(knob)]; }
 	Knob const& operator[](int knob) const { return *knobs_[size_t(knob)]; }
 
-	/// The audio thread, before it renders: the knobs of the sound that plays, as the Sound's eight params have them. A word of another
-	/// sound waits.
-	void play(uint64_t sound, UnpatchedParamSet& params) const;
+	/// The audio thread, before it renders.
+	[[nodiscard]] Control control(int knob) const override;
 
-	/// A sound was read: `positions` are its own hostedControl1 to 8, or Slot::kUnset, and `places` what each knob shows.
-	using Positions = std::array<int32_t, kKnobs>;
-	void loaded(uint64_t sound, Positions const& positions, std::array<float, kKnobs> const& places, Whose const& whose);
+	/// A sound was read: `positions` are its own hostedControl1 to 8, and `places` what each knob shows.
+	void loaded(uint32_t sound, Positions const& positions, std::array<float, kKnobs> const& places, Whose const& whose);
 	/// Where each stands now, for a file or for the synth that is asked: exactly as it was read unless it has been moved.
-	[[nodiscard]] Positions positions() const;
+	[[nodiscard]] Positions positions() const override;
 	/// Whether one differs from the sound as it was read.
-	[[nodiscard]] bool changed() const;
+	[[nodiscard]] bool changed() const override;
+	[[nodiscard]] bool turned() const override;
 	[[nodiscard]] Whose whose() const;
 
 private:

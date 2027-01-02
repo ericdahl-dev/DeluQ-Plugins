@@ -523,7 +523,7 @@ void ModMatrixPanel::PadGridComponent::mouseUp(const juce::MouseEvent& e) {
 // ModMatrixPanel
 // ============================================================================
 
-ModMatrixPanel::ModMatrixPanel(SynthProcessor& processor) : processor_(processor), padGrid_(*this) {
+ModMatrixPanel::ModMatrixPanel(Firmware13& processor) : processor_(processor), padGrid_(*this) {
 	tableTitleLabel_.setText("PATCH CABLE MATRIX (<patchCables>)", juce::dontSendNotification);
 	tableTitleLabel_.setFont(Theme::makeFont(10.0f, true));
 	tableTitleLabel_.setColour(juce::Label::textColourId, Theme::colour(Theme::kTextPrimary));

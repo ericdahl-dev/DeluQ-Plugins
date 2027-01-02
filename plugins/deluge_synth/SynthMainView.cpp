@@ -205,7 +205,7 @@ void SynthMainView::UnisonStackDisplay::paint(juce::Graphics& g) {
 // SynthMainView
 // ============================================================================
 
-SynthMainView::SynthMainView(SynthProcessor& processor)
+SynthMainView::SynthMainView(Firmware13& processor)
     : processor_(processor), matrixPanel_(processor) {
 	tabs_.setTabBarDepth(30);
 	tabs_.setOutline(0);

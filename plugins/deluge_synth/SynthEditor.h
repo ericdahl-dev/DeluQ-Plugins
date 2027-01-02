@@ -3,7 +3,7 @@
 #include "common/param_group_panel.h"
 #include "common/ui/seven_seg_display.h"
 #include "plugins/deluge_synth/SynthMainView.h"
-#include "plugins/deluq/DeluqShell.h"
+#include "plugins/deluq/firmware13/Firmware13.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
@@ -17,7 +17,7 @@ class SynthEditor final : public juce::AudioProcessorEditor,
                           public juce::FileDragAndDropTarget,
                           private juce::Timer {
 public:
-	explicit SynthEditor(SynthProcessor& processor);
+	SynthEditor(juce::AudioProcessor& plugin, Firmware13& firmware);
 	~SynthEditor() override;
 
 	void paint(juce::Graphics& g) override;
@@ -54,7 +54,7 @@ private:
 	void saveXmlFile();
 	void copyXmlToClipboard();
 
-	SynthProcessor& processor_;
+	Firmware13& processor_;
 	DelugeLookAndFeel lookAndFeel_;
 	juce::TooltipWindow tooltips_{this};
 

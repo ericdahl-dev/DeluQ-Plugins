@@ -63,7 +63,7 @@ jobs:
           key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-linux-
       - name: Configure
-        run: cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON -DDELUQ_BUILD_NUMBER="$(git rev-list --count HEAD)"
+        run: cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON -DDELUQ_BUILD_TEST_PLUGIN=ON -DDELUQ_BUILD_NUMBER="$(git rev-list --count HEAD)"
       - name: Build
         run: cmake --build --preset linux-release
       # Also after a failure, so that the next try only compiles what changed

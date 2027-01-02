@@ -8,8 +8,8 @@ using deluq::Refusal;
 
 namespace {
 struct Window {
-	SynthProcessor plugin;
-	deluq::Model& model = plugin.deluq().model;
+	Plugin plugin;
+	deluq::Model& model = plugin.model;
 
 	void preset(std::string const& synth, std::string const& name) { model.choosePreset(presetNamed(synth, name)); }
 	void turnSome(int count, float to = 0.33f) {
@@ -19,7 +19,7 @@ struct Window {
 	}
 	[[nodiscard]] std::string said() const { return wordsOf(model.event()); }
 	[[nodiscard]] std::string offered() const { return model.offer() ? wordsOf(*model.offer()) : "nothing"; }
-	[[nodiscard]] std::string sound() { return plugin.exportDelugeXmlPreset(); }
+	[[nodiscard]] std::string sound() { return plugin.engine().preset(); }
 	[[nodiscard]] int setKnobs() const {
 		int count = 0;
 		for (int i = 0; i < 8; i++) {

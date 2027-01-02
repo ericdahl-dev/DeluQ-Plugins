@@ -1,15 +1,12 @@
 #include "DeluqKnobs.h"
-#include "modulation/params/param.h"
-#include "modulation/params/param_set.h"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 
 namespace deluq {
 namespace {
-namespace numbered = hosted::numbered;
 constexpr float kSame = 0.000001f;
 constexpr uint32_t kEcho = 500; ///< ms: for so long an old value may be one that the host sends back
-constexpr uint32_t kSounds = (1u << 28) - 1;
 
 bool same(float a, float b) {
 	return std::abs(a - b) <= kSame;
@@ -23,7 +20,6 @@ float nowOf(uint64_t told) {
 float beforeOf(uint64_t told) {
 	return std::bit_cast<float>(uint32_t(told >> 32));
 }
-constexpr int32_t kUnset = hosted::Slot::kUnset;
 } // namespace
 
 uint64_t Knob::packed(Word const& word) {
@@ -34,7 +30,7 @@ Knob::Word Knob::unpacked(uint64_t bits) {
 }
 
 Knob::Knob(int index, Texts const& texts)
-    : RangedAudioParameter(juce::ParameterID(juce::String(numbered::numberOfKnob(index)), 1), numbered::kKnobNames[index]),
+    : RangedAudioParameter(juce::ParameterID(juce::String(knobNumber(index)), 1), knobName(index)),
       texts_(texts), index_(index), word_(packed({})), told_(pair(0.5f, 0.5f)) {
 }
 
@@ -121,40 +117,28 @@ Knobs::Knobs(juce::AudioProcessor& plugin, Knob::Texts const& texts) {
 	}
 }
 
-void Knobs::play(uint64_t sound, UnpatchedParamSet& params) const {
-	for (int i = 0; i < kKnobs; i++) {
-		Knob::Word const word = (*this)[i].word();
-		if (word.sound != (uint32_t(sound) & kSounds)) {
-			continue;
-		}
-		auto& param = params.params[deluge::modulation::params::UNPATCHED_HOSTED_1 + i];
-		int32_t const now = param.getCurrentValue();
-		if (!word.set()) {
-			param.setCurrentValueBasicForSetup(kUnset);
-		}
-		else if (now == kUnset || numbered::hostValueOf(now) != word.value) { // else it is the position the sound came with
-			param.setCurrentValueBasicForSetup(numbered::positionOf(word.value));
-		}
-	}
+Controls::Control Knobs::control(int knob) const {
+	Knob::Word const word = (*this)[knob].word();
+	return {.value = word.value, .set = word.set(), .sound = word.sound};
 }
 
-void Knobs::loaded(uint64_t sound, Positions const& positions, std::array<float, kKnobs> const& places, Whose const& whose) {
+void Knobs::loaded(uint32_t sound, Positions const& positions, std::array<float, kKnobs> const& places, Whose const& whose) {
 	for (size_t i = 0; i < size_t(kKnobs); i++) {
 		bool const set = positions[i] != kUnset;
 		read_[i].store(positions[i], std::memory_order_relaxed);
 		Who const who = !set ? Who::Nobody : whose[i] == Who::Nobody ? Who::Preset : whose[i];
-		knobs_[i]->put(set ? numbered::hostValueOf(positions[i]) : places[i], who, uint32_t(sound) & kSounds);
+		knobs_[i]->put(set ? hostValueOf(positions[i]) : places[i], who, sound);
 	}
 }
 
-Knobs::Positions Knobs::positions() const {
+Positions Knobs::positions() const {
 	Positions now{};
 	for (size_t i = 0; i < size_t(kKnobs); i++) {
 		Knob::Word const word = knobs_[i]->word();
 		int32_t const read = read_[i].load(std::memory_order_relaxed);
 		now[i] = !word.set()                                                       ? kUnset
-		         : read != kUnset && numbered::hostValueOf(read) == word.value ? read
-		                                                                           : numbered::positionOf(word.value);
+		         : read != kUnset && hostValueOf(read) == word.value ? read
+		                                                                           : positionOf(word.value);
 	}
 	return now;
 }
@@ -167,6 +151,10 @@ bool Knobs::changed() const {
 		}
 	}
 	return false;
+}
+
+bool Knobs::turned() const {
+	return std::ranges::count(whose(), Who::Window) > 0;
 }
 
 Whose Knobs::whose() const {

@@ -1,5 +1,5 @@
 #include "plugins/deluge_synth/SynthEditor.h"
-#include "plugins/deluq/DeluqShell.h"
+#include "tests/deluge_synth/SynthProcessor.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include "dsp/reverb/freeverb/freeverb.hpp"

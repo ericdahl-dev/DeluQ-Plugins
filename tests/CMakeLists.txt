@@ -1,3 +1,5 @@
+include(${CMAKE_SOURCE_DIR}/plugins/deluq/sources.cmake)
+
 add_executable(deluge_vst_smoke_tests
     unit/bootstrap_smoke_test.cpp
 )
@@ -61,10 +63,10 @@ add_executable(deluge_synth_ws4_tests
     unit/synth_playing_and_saving_test.cpp
     unit/synth_random_test.cpp
     unit/synth_editor_smoke_test.cpp
-    ../plugins/deluq/DeluqShell.cpp
-    ../plugins/deluge_synth/ModMatrixPanel.cpp
-    ../plugins/deluge_synth/SynthMainView.cpp
-    ../plugins/deluge_synth/SynthEditor.cpp
+    deluge_synth/SynthProcessor.cpp
+    ${DELUQ_SCREEN_SOURCES}
+    ${DELUQ_SHELL_SOURCES}
+    ${DELUQ_ENGINE_SOURCES}
 )
 
 target_compile_definitions(deluge_synth_ws4_tests
@@ -132,10 +134,10 @@ target_link_libraries(deluge_core_ws6_embedded_audio_tests
 
 add_executable(deluge_ui_widgets_tests
     unit/ui_widgets_test.cpp
-    ../plugins/deluq/DeluqShell.cpp
-    ../plugins/deluge_synth/ModMatrixPanel.cpp
-    ../plugins/deluge_synth/SynthMainView.cpp
-    ../plugins/deluge_synth/SynthEditor.cpp
+    deluge_synth/SynthProcessor.cpp
+    ${DELUQ_SCREEN_SOURCES}
+    ${DELUQ_SHELL_SOURCES}
+    ${DELUQ_ENGINE_SOURCES}
 )
 
 target_compile_definitions(deluge_ui_widgets_tests
@@ -155,6 +157,12 @@ target_link_libraries(deluge_ui_widgets_tests
         Catch2::Catch2WithMain
         deluge_build_options
 )
+
+# For the comparison with the board (board/play_plugin.sh)
+option(DELUQ_BUILD_TEST_PLUGIN "Build the test plugin with the Deluge's own synths" OFF)
+if(DELUQ_BUILD_TEST_PLUGIN)
+    add_subdirectory(deluge_synth)
+endif()
 
 add_subdirectory(vst3_smoke_host)
 
@@ -216,10 +224,10 @@ else()
 endif()
 
 # The plugin IDs that DAW projects refer to, read from the built VST3 bundles
-foreach(_plugin_id "DelugeSynth=ABCDEF019182FAEB446C7567446C7379" "DelugeFX=ABCDEF019182FAEB446C7567446C6678")
+foreach(_plugin_id "DelugeFX=ABCDEF019182FAEB446C7567446C6678")
     string(REPLACE "=" ";" _plugin_id "${_plugin_id}")
     list(GET _plugin_id 0 _plugin)
-    if(NOT TARGET ${_plugin}_VST3) # DeluQ builds these two only with DELUQ_BUILD_ORIGINALS
+    if(NOT TARGET ${_plugin}_VST3) # DeluQ builds it only with DELUQ_BUILD_ORIGINALS
         continue()
     endif()
     list(GET _plugin_id 1 _cid)

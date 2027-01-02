@@ -3,7 +3,7 @@
 #include "common/patch_cable_bridge.h"
 #include "common/ui/deluge_theme.h"
 #include "common/ui/mod_source_pill.h"
-#include "plugins/deluq/DeluqShell.h"
+#include "plugins/deluq/firmware13/Firmware13.h"
 #include <array>
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -23,7 +23,7 @@ public:
 	static constexpr int kNumPadCols = 16; // 15 sources + 1 CLR column
 	static constexpr int kNumPadRows = 8;
 
-	explicit ModMatrixPanel(SynthProcessor& processor);
+	explicit ModMatrixPanel(Firmware13& processor);
 	~ModMatrixPanel() override;
 
 	void updateFromSnapshot(const PatchCableSnapshot& snap);
@@ -107,7 +107,7 @@ private:
 	[[nodiscard]] static int32_t q31ToDepth50(int32_t amountQ31) noexcept;
 	[[nodiscard]] static int32_t depth50ToQ31(float depth50) noexcept;
 
-	SynthProcessor& processor_;
+	Firmware13& processor_;
 	PatchCableSnapshot snapshot_{};
 	PatchSource selectedSource_{PatchSource::NONE};
 

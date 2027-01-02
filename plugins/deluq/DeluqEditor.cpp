@@ -2,15 +2,15 @@
 
 namespace deluq {
 
-DeluqEditor::DeluqEditor(deluge::vst::SynthProcessor& processor)
-    : AudioProcessorEditor(processor), model_(processor.deluq().model), window_(model_) {
+DeluqEditor::DeluqEditor(Plugin& plugin)
+    : AudioProcessorEditor(plugin), model_(plugin.model), window_(model_) {
 	setLookAndFeel(&plain_);
 	setWantsKeyboardFocus(false);
 	setMouseClickGrabsKeyboardFocus(false);
 	window_.size = [this] { return juce::roundToInt(float(getWidth()) / kWidth * 100); };
 	window_.setSize = [this](int percent) { setSize(juce::roundToInt(kWidth * float(percent) / 100), juce::roundToInt(kHeight * float(percent) / 100)); };
 	window_.fits = [this](int percent) { return fits(percent); };
-	window_.parameter = [&processor](int knob) -> juce::AudioProcessorParameter& { return processor.deluq().knobs[knob]; };
+	window_.parameter = [&plugin](int knob) -> juce::AudioProcessorParameter& { return plugin.knobs[knob]; };
 	window_.addHostMenu = [this](juce::AudioProcessorParameter& parameter, juce::PopupMenu& menu) {
 		if (auto* const host = getHostContext()) {
 			if (auto const its = host->getContextMenuForParameter(&parameter)) {

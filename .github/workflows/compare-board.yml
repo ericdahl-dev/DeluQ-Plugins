@@ -1,6 +1,7 @@
 # Plays the same sounds (tests/board/sounds.py) in two places and compares the samples (tests/board/report.py): the built DeluQ.vst3, played
 # by a small host, and the board's own build of DeluQ, cross-built for 32-bit ARM and run under qemu-user, which renders a song with the sound
-# on its track. Sounds of the Deluge's own synths, which DeluQ.vst3 hasn't, go through deluge-vst's DelugeSynth.vst3 from the same engine.
+# on its track. Sounds of the Deluge's own synths, which DeluQ.vst3 hasn't yet, go through a plugin made for tests alone
+# (tests/deluge_synth), with DeluQ's own shell and engine.
 # DeluQ is built at the commit that engine/hosted came from, so what differs comes from the older engine around the synths. Once DeluQ has
 # moved on, a later commit can be compared too: another entry of the matrix below, and its name in SIDES of report.py. A difference isn't a
 # fault: the job fails when one is not as tests/board/expected.txt has it. It leaves a new expected.txt among its artifacts.
@@ -11,7 +12,11 @@ on:
   # While this is being made. A workflow can be started by hand only once it is on main
   pull_request:
     paths:
+      - plugins/deluq/DeluqEngine.h
+      - plugins/deluq/DeluqShell.*
+      - plugins/deluq/firmware13/**
       - .github/workflows/compare-board.yml
+      - tests/deluge_synth/**
       - tests/board/**
 
 permissions:
@@ -65,14 +70,14 @@ jobs:
           restore-keys: ccache-linux-
       - name: Build
         run: |
-          cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON
-          cmake --build --preset linux-release --target DeluQ_VST3 DelugeSynth_VST3 trial_host
+          cmake --preset linux-release -DDELUQ_BUILD_TEST_PLUGIN=ON
+          cmake --build --preset linux-release --target DeluQ_VST3 DelugeSynthForTests_VST3 trial_host
       - name: Play
         run: |
           plugin=$(find build/linux-release/plugins/deluq -name DeluQ.vst3 -type d | head -1)
           python3 tests/board/sounds.py sounds
-          original=$(find build/linux-release/plugins/deluge_synth -name DelugeSynth.vst3 -type d | head -1)
-          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" "$original" sounds plugin
+          deluge=$(find build/linux-release/tests/deluge_synth -name DelugeSynthForTests.vst3 -type d | head -1)
+          xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" "$deluge" sounds plugin
       - uses: actions/upload-artifact@v4
         with:
           name: played-by-plugin
