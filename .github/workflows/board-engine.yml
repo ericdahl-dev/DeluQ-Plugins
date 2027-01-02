@@ -7,8 +7,20 @@ on:
       others:
         description: Also every other sound but those this build refuses, for information
         type: boolean
-  push:
-    branches: [board-engine]
+  pull_request:
+    paths:
+      - engine/board/**
+      - plugins/deluq/DeluqEngine.h
+      - plugins/deluq/DeluqPlugin.*
+      - plugins/deluq/DeluqShell.*
+      - plugins/deluq/board/**
+      - plugins/deluq/sources.cmake
+      - common/**
+      - tests/board/**
+      - tests/board_engine/**
+      - tests/trial_host/**
+      - .github/workflows/board-engine.yml
+      - .github/workflows/play-board.yml
 
 permissions:
   contents: read
@@ -50,7 +62,7 @@ jobs:
 
   board-others:
     needs: named
-    if: ${{ inputs.others || github.event_name == 'push' }}
+    if: ${{ inputs.others }}
     uses: ./.github/workflows/play-board.yml
     with:
       name: others
@@ -128,7 +140,7 @@ jobs:
             xvfb-run -a tests/board/play_plugin.sh build/linux-board-engine/plugins/deluq/board/trial_host "$plugin" "$plugin" sounds plugin "$(basename "$sound" .preset)"
           done
       - name: Play the others
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (inputs.others || github.event_name == 'push') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.others }}
         run: |
           plugin=$(find build/linux-board-engine/plugins/deluq/board -name DeluqBoardForTests.vst3 -type d | head -1)
           python3 tests/board/sounds.py others
