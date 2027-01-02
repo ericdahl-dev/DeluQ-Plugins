@@ -1,8 +1,10 @@
-Three places that take a pointer or a class for 32 bits wide, as they are on the board.
+Four places that take a pointer or a class for 32 bits wide, as they are on the board.
 
 A song's key for a sound's values is its address, which is only ever looked for in a list that is empty here. The pool's check that a
 part of a physical voice fits a slot of 1,024 bytes holds on the board; here pointers make it larger, and no physical voice is made.
-A member function as an algorithm's argument doesn't compile with this computer's library. No sound changes.
+A member function as an algorithm's argument doesn't compile with this computer's library. A text's count
+of its owners is written as wide as a pointer, which is the 4 bytes before the text on the board and the text's first 4 as well here.
+No sound changes.
 
 diff --git a/deluge/src/deluge/model/mod_controllable/ModFXProcessor.cpp b/deluge/src/deluge/model/mod_controllable/ModFXProcessor.cpp
 index b252a992..6c083695 100644
@@ -37,4 +39,20 @@ index e9639aa2..98837fb9 100644
 -	int32_t i = song->backedUpParamManagers.search((uint32_t)(ModControllableAudio*)this,
 +	int32_t i = song->backedUpParamManagers.search((uint32_t)(uintptr_t)(ModControllableAudio*)this,
  	                                               GREATER_OR_EQUAL); // Search by first word only.
+ 
+diff --git a/deluge/src/deluge/util/d_string.cpp b/deluge/src/deluge/util/d_string.cpp
+index f15b9947..dd96e3b1 100644
+--- a/deluge/src/deluge/util/d_string.cpp
++++ b/deluge/src/deluge/util/d_string.cpp
+@@ -41,9 +41,9 @@ String::~String() {
+ 
+ int32_t String::getNumReasons() const {
+-	return *std::bit_cast<intptr_t*>(stringMemory - 4);
++	return *std::bit_cast<int32_t*>(stringMemory - 4);
+ }
+ 
+ void String::setNumReasons(int32_t newNum) const {
+-	*std::bit_cast<intptr_t*>(stringMemory - 4) = newNum;
++	*std::bit_cast<int32_t*>(stringMemory - 4) = newNum;
+ }
  
