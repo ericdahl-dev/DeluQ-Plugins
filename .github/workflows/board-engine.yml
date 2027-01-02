@@ -195,6 +195,78 @@ jobs:
           tests/board_engine/compare_time.py "$(find build/linux-release -name engine_time -type f)" \
             "$(find build/linux-board-engine -name engine_time -type f)" 15 | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # The app with a plain sound of the Deluge's own, for Eric's ears. For tests: in no release and not with the plugins for the Mac (build.yml)
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CMAKE_OBJC_COMPILER_LAUNCHER: ccache
+      CMAKE_OBJCXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: '%compiler% --version'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: |
+          which ninja || brew install ninja
+          which ccache || brew install ccache
+      - name: Restore what the build fetches
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/macos-release/_deps/*-src
+            build/macos-release/_deps/*-subbuild
+          key: deps-board-engine-mac-${{ hashFiles('CMakeLists.txt', 'engine/board/commit.txt') }}
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-engine-board-mac-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-engine-board-mac-
+      - name: Configure
+        run: cmake --preset macos-release -DDELUQ_BOARD_ENGINE=ON
+      - name: Build
+        id: build
+        run: |
+          set -o pipefail
+          cmake --build --preset macos-release --target DelugeSynthBoardForTests_Standalone board_page_test -- -k 0 2>&1 | tee build.log
+      - name: What failed
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        run: grep -E 'error|Undefined symbols|referenced from|^  "|FAILED' build.log | sort | uniq -c | sort -rn | head -150 || true
+      - name: Save the compiler cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-engine-board-mac-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: The page, its pictures and a WAV
+        run: $(find build/macos-release/plugins/deluq/board -name board_page_test -type f) page
+      - name: Pack the app
+        run: |
+          mkdir out
+          cp -R "$(find build/macos-release/plugins/deluq/board -name DelugeSynthBoardForTests.app -type d)" out/
+          cp LICENSE NOTICE.md out/
+          codesign --force --deep --sign - out/DelugeSynthBoardForTests.app
+          ditto -c -k out deluge-synth-for-tests-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deluge-synth-for-tests-mac
+          path: deluge-synth-for-tests-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page-pictures-and-wav-mac
+          path: page
+      # It holds a note by itself, writes how loud that was and ends. A runner may have no sound card: then it only starts
+      - name: The app starts and plays
+        timeout-minutes: 3
+        run: |
+          DELUGE_SYNTH_REPORT="$PWD/report.txt" out/DelugeSynthBoardForTests.app/Contents/MacOS/DelugeSynthBoardForTests &
+          for i in $(seq 1 60); do [ -s report.txt ] && break; sleep 1; done
+          cat report.txt
+          wait $!
+
   # The same program under the address and undefined-behavior sanitizers, and under the thread sanitizer. The first plays the 303 in the plugin too
   sanitizers:
     runs-on: ubuntu-24.04
