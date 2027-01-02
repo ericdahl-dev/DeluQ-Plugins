@@ -7,6 +7,9 @@ on:
       others:
         description: Also every other sound but those this build refuses, for information
         type: boolean
+      mac_only:
+        description: Only the jobs for the Mac, and the board's renders that they are held to
+        type: boolean
   pull_request:
     paths:
       - engine/board/**
@@ -80,6 +83,7 @@ jobs:
       commit: ${{ needs.named.outputs.commit }}
 
   plugin:
+    if: ${{ !inputs.mac_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -208,8 +212,75 @@ jobs:
           tests/board_engine/compare_time.py "$(find build/linux-release -name engine_time -type f)" \
             "$(find build/linux-board-engine -name engine_time -type f)" 15 | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # The same on Apple silicon, and the test program under the address and undefined-behavior sanitizers there. For tests: in no release and not
+  # with the plugins for the Mac (build.yml)
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [release, asan]
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CMAKE_OBJC_COMPILER_LAUNCHER: ccache
+      CMAKE_OBJCXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: '%compiler% --version'
+      UBSAN_OPTIONS: print_stacktrace=1
+      of: build/mac/plugins/deluq/board
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: |
+          which ninja || brew install ninja
+          which ccache || brew install ccache
+      - name: Restore what the build fetches
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/mac/_deps/*-src
+            build/mac/_deps/*-subbuild
+          key: deps-board-engine-mac-2-${{ hashFiles('CMakeLists.txt', 'engine/board/commit.txt') }}
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-engine-board-mac-${{ matrix.kind }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-engine-board-mac-${{ matrix.kind }}-
+      - name: Configure
+        run: |
+          cmake --preset macos-release -B build/mac -DDELUQ_BOARD_ENGINE=ON -DCMAKE_C_FLAGS=-ferror-limit=0 -DCMAKE_CXX_FLAGS=-ferror-limit=0 \
+            ${{ matrix.kind == 'asan' && '-DDELUGE_VST_ENABLE_ASAN=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo' || '' }}
+      - name: Build
+        run: |
+          targets=board_engine_test
+          if [ ${{ matrix.kind }} = release ]; then
+            targets="$targets DeluqBoardForTests_VST3 DelugeSynthBoardForTests_VST3 DelugeSynthBoardForTests_Standalone trial_host board_page_test engine_time"
+          fi
+          status=0
+          cmake --build build/mac --target $targets -- -k 0 >build.log 2>&1 || status=$?
+          grep -E 'error|Undefined symbols|referenced from|^  "|FAILED' build.log | sort | uniq -c | sort -rn | head -150 || true
+          tail -5 build.log
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log-mac-${{ matrix.kind }}
+          path: build.log
+      - name: Save the compiler cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-engine-board-mac-${{ matrix.kind }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: No memory on the audio thread, copies at once, refusals
+        run: $of/board_engine_test tests/board/saved.preset
+
   # The same program under the address and undefined-behavior sanitizers, and under the thread sanitizer. The first plays the 303 in the plugin too
   sanitizers:
+    if: ${{ !inputs.mac_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -266,7 +337,7 @@ jobs:
 
   compare:
     needs: [plugin, board, board-deluge, board-others]
-    if: ${{ !cancelled() && needs.board.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.mac_only && needs.board.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
