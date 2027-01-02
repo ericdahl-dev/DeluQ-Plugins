@@ -1,0 +1,170 @@
+#include "Playing.h"
+#include "definitions_cxx.hpp"
+#include "files.h"
+#include "hosted/hosted_slot.h"
+#include "modulation/patch/patch_cable_set.h"
+#include "processing/engines/audio_engine.h"
+#include "storage/storage_manager.h"
+#include "util/functions.h"
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <mutex>
+
+namespace deluq::board {
+namespace {
+// The engine cuts its renders so too: SSI_TX_BUFFER_NUM_SAMPLES is the most it has room for
+constexpr size_t kMost = 64;
+static_assert(kMost <= SSI_TX_BUFFER_NUM_SAMPLES);
+
+// What the firmware works out as it starts, and the table that all 303s share, which the first one made writes: two at once would both
+void makeSharedTables() {
+	static std::once_flag once;
+	std::call_once(once, [] {
+		functionsInit();
+		hosted::Slot slot;
+		slot.set(hosted::Kind::BASS_303);
+	});
+}
+
+// The grain takes a second of audio from the memory for samples. And the firmware gives back either with `delete`, which on the Deluge is its
+// own memory's and here the computer's. As it makes them while it reads, they have to be seen before.
+bool hasMissingEffect(std::string_view text) {
+	constexpr std::string_view kTag = "modFXType";
+	for (size_t at = text.find(kTag); at != text.npos; at = text.find(kTag, at + 1)) {
+		size_t const value = text.find_first_not_of(" \t\r\n=\"'>", at + kTag.size());
+		if (value != text.npos && (text.substr(value).starts_with("grainFX") || text.substr(value).starts_with("trio"))) {
+			return true;
+		}
+	}
+	return false;
+}
+} // namespace
+
+std::unique_ptr<Playing> Playing::read(std::string_view text, Refusal& why) {
+	makeSharedTables();
+	std::unique_ptr<Playing> playing(new Playing);
+	try {
+		why = playing->load(text);
+	} catch (...) { // the engine throws when it is out of memory
+		why = Refusal::Damaged;
+	}
+	return why == Refusal::None ? std::move(playing) : nullptr;
+}
+
+Playing::~Playing() {
+	Use const use(*this);
+	inside_.reset();
+}
+
+ModelStackWithThreeMainThings* Playing::stack(char* memory) {
+	return setupModelStackWithThreeMainThingsButNoNoteRow(memory, &inside_->song, &inside_->sound, nullptr, &values());
+}
+
+// As the board loads a song with this sound in it: storage_manager.cpp, song.cpp (resolveLoadedDistortionModes(), convertLegacyParams())
+// and sound_instrument.cpp (setupPatching())
+Refusal Playing::load(std::string_view text) {
+	if (hasMissingEffect(text)) {
+		return Refusal::Effect;
+	}
+	Use const use(*this);
+	inside_ = std::make_unique<Inside>();
+	auto& [song, sound] = *inside_;
+	alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
+	{
+		XMLDeserializer reader;
+		activeDeserializer = &reader;
+		textToRead() = text;
+		Error error = reader.openXMLFile(nullptr, "sound", "synth");
+		if (error == Error::NONE) {
+			auto* const where = setupModelStackWithSong(memory, &song)->addTimelineCounter(nullptr)->addModControllableButNoNoteRow(&sound);
+			error = sound.Sound::readFromFile(reader, where, 0, &sound.arpSettings);
+		}
+		activeDeserializer = nullptr;
+		if (error != Error::NONE || !values().containsAnyMainParamCollections()) {
+			return Refusal::Damaged;
+		}
+	}
+	if (!sound.hosted_) {
+		return Refusal::NotHere; // the Deluge's own synths: their voices need more of the firmware than is here
+	}
+
+	sound.outputMidiChannel = MIDI_CHANNEL_NONE; // a plugin plays, and sends no notes on
+	sound.resolveLoadedDistortionMode(&values());
+	sound.resolveLoadedDistortionMode(nullptr);
+	if (sound.legacyConversions != 0) {
+		uint32_t const tick = song.divideByTimePerTimerTick;
+		ModControllableAudio::detachPresetValues(&values());
+		sound.convertLegacyParams(values(), tick, kMaxSequenceLength);
+		sound.convertLegacyPresets(tick);
+		sound.bindPresetValues(&values());
+		sound.legacyConversions = 0;
+	}
+	sound.ensureInaccessibleParamPresetValuesWithoutKnobsAreZeroWithMinimalDetails(&values());
+	auto* const cables = values().getPatchCableSet(stack(memory));
+	static_cast<PatchCableSet*>(cables->paramCollection)->setupPatching(cables);
+	sound.patcher.performInitialPatching(sound, values());
+	sound.expressionSourcesChangedAtSynthLevel.set();
+	return Refusal::None;
+}
+
+void Playing::noteOn(int note, int velocity) {
+	static constexpr std::array<int16_t, kNumExpressionDimensions> kLevel{};
+	alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
+	auto& sound = inside_->sound;
+	sound.Sound::noteOn(stack(memory), &sound.arpeggiator, note, kLevel.data(), 0, 0, 0, velocity, 16);
+}
+void Playing::noteOff(int note) {
+	alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
+	auto& sound = inside_->sound;
+	sound.Sound::noteOff(stack(memory), &sound.arpeggiator, note);
+}
+void Playing::allNotesOff() {
+	alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
+	auto& sound = inside_->sound;
+	sound.Sound::allNotesOff(stack(memory), &sound.arpeggiator);
+}
+void Playing::allSoundOff() {
+	inside_->sound.killAllVoices();
+	inside_->sound.arpeggiator.reset();
+}
+void Playing::expression(int32_t value, int dimension) {
+	inside_->sound.monophonicExpressionEvent(value, dimension);
+}
+void Playing::tempo(double beatsPerMinute) {
+	if (beatsPerMinute != beatsPerMinute_) {
+		beatsPerMinute_ = beatsPerMinute;
+		inside_->song.setTempo(beatsPerMinute);
+	}
+}
+
+// As audio_engine.cpp and SoundInstrument::renderOutput()
+void Playing::render(std::span<StereoSample> out) {
+	hosted::InAudioRoutine const here;
+	auto& sound = inside_->sound;
+	while (!out.empty()) {
+		auto const piece = out.first(std::min(out.size(), kMost));
+		out = out.subspan(piece.size());
+		std::fill(piece.begin(), piece.end(), StereoSample{0, 0});
+		// What the sound sends to the reverb ends here: the board's reverb isn't in this build
+		alignas(64) std::array<int32_t, kMost> reverb{};
+		int32_t const hit = per_plugin::own<AudioEngine::SideChainHitPending>();
+		if (hit != 0) {
+			AudioEngine::timeLastSideChainHit = AudioEngine::audioSampleTimer;
+			AudioEngine::sizeLastSideChainHit = hit;
+		}
+		if (sound.skippingRendering) {
+			sound.compressor.reset();
+			sound.compressor.gainReduction = 0;
+		}
+		else {
+			alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
+			constexpr int32_t kReverbAmountAdjust = (1 << 27) >> 1; // Song::renderAudio()'s, half of the sound's own level
+			sound.Sound::render(stack(memory), piece, reverb.data(), hit, kReverbAmountAdjust, false, kMaxSampleValue, nullptr);
+		}
+		per_plugin::own<AudioEngine::SideChainHitPending>() = 0;
+		per_plugin::own<AudioEngine::AudioSampleTimer>() += uint32_t(piece.size());
+	}
+}
+
+} // namespace deluq::board

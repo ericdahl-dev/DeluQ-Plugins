@@ -37,7 +37,7 @@ TEST_CASE("RtNoAllocTest: zero allocations/deallocations across Sound + GlobalEf
 	sound->patcher.performInitialPatching(*sound, pm);
 	sound->reassessRenderSkippingStatus(ms->addSoundFlags());
 
-	// Also prepare a GlobalEffectable instance (DelugeFX path)
+	// Also prepare a GlobalEffectable instance
 	GlobalEffectable fx;
 	fx.prepareDSP();
 	ParamManagerForTimeline fxPm;

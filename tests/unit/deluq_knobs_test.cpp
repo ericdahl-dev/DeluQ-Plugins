@@ -1,19 +1,20 @@
 // The eight knobs as a host has them: engine/hosted/README.md, "Numbers for a host".
 #include "deluq_test_tools.h"
 #include "host_shim/memory_shim.h"
+#include "hosted/numbered_values.h"
 
 using namespace deluq_test;
 using deluq::Who;
 namespace numbered = hosted::numbered;
 
 namespace {
-float placeOf(SynthProcessor& plugin, int knob) {
+float placeOf(Plugin& plugin, int knob) {
 	return plugin.getParameters()[knob]->getValue();
 }
-bool isSet(SynthProcessor& plugin, int knob) {
-	return plugin.deluq().knobs[knob].word().set();
+bool isSet(Plugin& plugin, int knob) {
+	return plugin.knobs[knob].word().set();
 }
-std::string textOf(SynthProcessor& plugin, int knob) {
+std::string textOf(Plugin& plugin, int knob) {
 	return plugin.getParameters()[knob]->getCurrentValueAsText().toStdString();
 }
 int countOf(std::string const& text, std::string const& part) {
@@ -27,9 +28,9 @@ int countOf(std::string const& text, std::string const& part) {
 
 TEST_CASE("DeluQ knobs: a host sees eight, named and numbered alike for every synth", "[deluq][knobs]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
+	Plugin plugin;
 	for (auto const& [synth, name] : std::vector<std::pair<std::string, std::string>>{{"FM1-8P", "T17 SOUNDTRACK"}, {"M24", "M02 SOFT BRASS"}}) {
-		plugin.deluq().model.choosePreset(presetNamed(synth, name));
+		plugin.model.choosePreset(presetNamed(synth, name));
 		REQUIRE(plugin.getParameters().size() == 8);
 		for (int i = 0; i < 8; i++) {
 			auto* const parameter = dynamic_cast<juce::RangedAudioParameter*>(plugin.getParameters()[i]);
@@ -41,38 +42,38 @@ TEST_CASE("DeluQ knobs: a host sees eight, named and numbered alike for every sy
 			CHECK(parameter->getDefaultValue() == 0.5f);
 		}
 	}
-	plugin.deluq().model.choosePreset(presetNamed("FM1-8P", "T17 SOUNDTRACK"));
+	plugin.model.choosePreset(presetNamed("FM1-8P", "T17 SOUNDTRACK"));
 	CHECK(textOf(plugin, 0) == "CUTOFF 442 Hz");
 	CHECK(plugin.getParameters()[0]->getText(plugin.getParameters()[0]->getValue(), 6) == "CUTOFF");
-	CHECK(plugin.getApvts().getParameter("lpf_freq") != nullptr); // the Sound's own work on inside
+	CHECK(firmware(plugin).getApvts().getParameter("lpf_freq") != nullptr); // the Sound's own work on inside
 }
 
 TEST_CASE("DeluQ knobs: a new sound's stand where the preset has them, unset, and the host is told once", "[deluq][knobs]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Clock clock;
-	SynthProcessor plugin;
+	Plugin plugin;
 	Host host(plugin);
-	plugin.deluq().model.choosePreset(presetNamed("DRUM", "D02 SNARE"));
+	plugin.model.choosePreset(presetNamed("DRUM", "D02 SNARE"));
 	auto const told = host.taken();
 	CHECK(told.size() > 4);
 	CHECK(std::ranges::count_if(told, [](auto const& one) { return one.ends_with('[') || one.ends_with(']'); }) == 0);
 	for (int i = 0; i < 8; i++) {
 		CHECK_FALSE(isSet(plugin, i));
 	}
-	plugin.deluq().model.choosePreset(presetNamed("DRUM", "D02 SNARE"));
+	plugin.model.choosePreset(presetNamed("DRUM", "D02 SNARE"));
 	CHECK(host.taken().empty());
 }
 
 TEST_CASE("DeluQ knobs: which value of the host's sets one", "[deluq][knobs]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Clock clock;
-	SynthProcessor plugin;
+	Plugin plugin;
 	Host host(plugin);
 	float const before = placeOf(plugin, 0);
-	plugin.deluq().model.choosePreset(presetNamed("DRUM", "D02 SNARE"));
+	plugin.model.choosePreset(presetNamed("DRUM", "D02 SNARE"));
 	float const now = placeOf(plugin, 0);
 	REQUIRE(std::abs(before - now) > 0.01f);
-	auto& knob = plugin.deluq().knobs[0];
+	auto& knob = plugin.knobs[0];
 	(void)host.taken();
 
 	SECTION("what it was told doesn't") {
@@ -84,7 +85,7 @@ TEST_CASE("DeluQ knobs: which value of the host's sets one", "[deluq][knobs]") {
 		CHECK_FALSE(isSet(plugin, 0));
 		CHECK(placeOf(plugin, 0) == now);
 		CHECK(host.heard.empty()); // not from the audio thread
-		plugin.deluq().model.tick();
+		plugin.model.tick();
 		CHECK(host.taken() == std::vector<std::string>{"1 ="});
 		CHECK(host.values[0] == now);
 		knob.setValue(before); // for that telling once more
@@ -117,9 +118,9 @@ TEST_CASE("DeluQ knobs: which value of the host's sets one", "[deluq][knobs]") {
 TEST_CASE("DeluQ knobs: the player's hand is one gesture, and letting go is another", "[deluq][knobs]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Clock clock;
-	SynthProcessor plugin;
+	Plugin plugin;
 	Host host(plugin);
-	auto& model = plugin.deluq().model;
+	auto& model = plugin.model;
 	float const own = placeOf(plugin, 2);
 	model.begin(2);
 	model.turn(2, 0.25f);
@@ -128,7 +129,7 @@ TEST_CASE("DeluQ knobs: the player's hand is one gesture, and letting go is anot
 	model.turn(2, own);                         // even the preset's own value is a set one
 	model.end(2);
 	CHECK(host.taken() == std::vector<std::string>{"3 [", "3 =", "3 =", "3 =", "3 ]"});
-	CHECK(plugin.deluq().knobs[2].word().who == Who::Window);
+	CHECK(plugin.knobs[2].word().who == Who::Window);
 	CHECK(model.knob(2).set);
 	CHECK(model.knob(2).place == model.knob(2).preset);
 	turn(plugin, 2, 0.9f);
@@ -146,15 +147,15 @@ TEST_CASE("DeluQ knobs: a turned one is heard, let go of it isn't, and the rest 
 	for (auto const& [synth, name] : std::vector<std::pair<std::string, std::string>>{
 	         {"FM1-8P", "T17 SOUNDTRACK"}, {"303", "A02 ACID"}, {"MINI", "A01 FAT BASS"}, {"DRUM", "D02 SNARE"}, {"RXL", "R01 KICK"}, {"M24", "M02 SOFT BRASS"}}) {
 		INFO(synth);
-		SynthProcessor plugin;
-		plugin.deluq().model.choosePreset(presetNamed(synth, name));
+		Plugin plugin;
+		plugin.model.choosePreset(presetNamed(synth, name));
 		auto const own = played(plugin, 48);
 		int const knob = synth == "M24" ? 1 : 0;
 		float const to = placeOf(plugin, knob) > 0.5f ? 0.2f : 0.8f;
 		automate(plugin, knob, to);
 		CHECK(played(plugin, 48) != own);
-		plugin.deluq().model.letGo(knob);
-		plugin.deluq().model.choosePreset(presetNamed(synth, name));
+		plugin.model.letGo(knob);
+		plugin.model.choosePreset(presetNamed(synth, name));
 		CHECK(played(plugin, 48) == own);
 	}
 }
@@ -164,12 +165,12 @@ TEST_CASE("DeluQ knobs: every preset's own places play what the preset plays", "
 	int const all = int(deluq::presets().size());
 	for (int i = 0; i < all; i += 7) {
 		INFO(deluq::presets()[size_t(i)].name);
-		SynthProcessor plugin;
-		plugin.deluq().model.choosePreset(i);
+		Plugin plugin;
+		plugin.model.choosePreset(i);
 		auto const own = played(plugin, 48);
-		plugin.deluq().model.choosePreset(i);
+		plugin.model.choosePreset(i);
 		for (int knob = 0; knob < 8; knob++) {
-			CHECK(plugin.deluq().model.knob(knob).place == placeOf(plugin, knob));
+			CHECK(plugin.model.knob(knob).place == placeOf(plugin, knob));
 			turn(plugin, knob, placeOf(plugin, knob));
 		}
 		CHECK(played(plugin, 48) == own);
@@ -178,8 +179,8 @@ TEST_CASE("DeluQ knobs: every preset's own places play what the preset plays", "
 
 TEST_CASE("DeluQ knobs: a set has the set ones, and no others", "[deluq][knobs][saved]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
-	plugin.deluq().model.choosePreset(presetNamed("303", "A02 ACID"));
+	Plugin plugin;
+	plugin.model.choosePreset(presetNamed("303", "A02 ACID"));
 	CHECK(countOf(saved(plugin), "hostedControl") == 0);
 	automate(plugin, 0, 0.75f);
 	turn(plugin, 4, 0.1f);
@@ -189,43 +190,43 @@ TEST_CASE("DeluQ knobs: a set has the set ones, and no others", "[deluq][knobs][
 	CHECK(countOf(state, "hostedControl5=") == 1);
 	auto const heard = played(plugin, 40);
 
-	SynthProcessor again;
+	Plugin again;
 	Host host(again);
 	load(again, state);
 	for (int i = 0; i < 8; i++) {
 		CHECK(isSet(again, i) == (i == 0 || i == 4));
 		CHECK(placeOf(again, i) == placeOf(plugin, i)); // before it returns: the wrapper reads them right after
 	}
-	CHECK(again.deluq().knobs[0].word().who == Who::Set);
+	CHECK(again.knobs[0].word().who == Who::Set);
 	CHECK(saved(again) == state);
 	CHECK(played(again, 40) == heard);
 	automate(again, 0, 0.75f); // what it has already
-	CHECK(again.deluq().knobs[0].word().who == Who::Set);
+	CHECK(again.knobs[0].word().who == Who::Set);
 }
 
 // A song's knob stands on any of 2^32 places, a host's on fewer.
 TEST_CASE("DeluQ knobs: a sound of DeluQ's with set knobs is written again as it was", "[deluq][knobs][saved]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
-	plugin.deluq().model.choosePreset(presetNamed("MINI", "A05 SAW LEAD"));
+	Plugin plugin;
+	plugin.model.choosePreset(presetNamed("MINI", "A05 SAW LEAD"));
 	turn(plugin, 0, 0.3f);
-	std::string xml = plugin.exportDelugeXmlPreset();
+	std::string xml = plugin.engine().preset();
 	xml = std::regex_replace(xml, std::regex("hostedControl1=\"0x[0-9A-F]*\""), "hostedControl1=\"0xE1234567\"");
-	REQUIRE(plugin.loadDelugeXmlPreset(xml, "MINE") == Error::NONE);
-	CHECK(plugin.exportDelugeXmlPreset() == xml);
+	REQUIRE(plugin.model.load(xml, "MINE") == deluq::Read::Ok);
+	CHECK(plugin.engine().preset() == xml);
 	turn(plugin, 1, 0.3f);
-	CHECK(plugin.exportDelugeXmlPreset().find("hostedControl1=\"0xE1234567\"") != std::string::npos);
+	CHECK(plugin.engine().preset().find("hostedControl1=\"0xE1234567\"") != std::string::npos);
 }
 
 TEST_CASE("DeluQ knobs: MODEL moved in the window lets go of the others, back where it was of none", "[deluq][knobs][m24]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Clock clock;
-	SynthProcessor plugin;
-	auto& model = plugin.deluq().model;
+	Plugin plugin;
+	auto& model = plugin.model;
 	model.choosePreset(presetNamed("M24", "M02 SOFT BRASS"));
 	auto const map = model.asked().map();
 	REQUIRE(map.size() == 21);
-	int const own = model.asked().mapPlaceNow(plugin.deluq().knobs);
+	int const own = model.asked().mapPlaceNow(plugin.knobs);
 	turn(plugin, 1, 0.9f);
 	automate(plugin, 5, 0.9f);
 
@@ -249,16 +250,16 @@ TEST_CASE("DeluQ knobs: MODEL moved in the window lets go of the others, back wh
 	}
 	CHECK(std::ranges::count(host.heard, "2 =") == 1);
 	model.letGo(0); // the preset's model
-	CHECK(model.asked().mapPlaceNow(plugin.deluq().knobs) == own);
+	CHECK(model.asked().mapPlaceNow(plugin.knobs) == own);
 }
 
 TEST_CASE("DeluQ knobs: MODEL moved by the host lets go of none, and the host hears of the new places when it rests", "[deluq][knobs][m24]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	Clock clock;
-	SynthProcessor plugin;
-	auto& model = plugin.deluq().model;
+	Plugin plugin;
+	auto& model = plugin.model;
 	model.choosePreset(presetNamed("M24", "M02 SOFT BRASS"));
-	int const own = model.asked().mapPlaceNow(plugin.deluq().knobs);
+	int const own = model.asked().mapPlaceNow(plugin.knobs);
 	turn(plugin, 2, 0.9f);
 	clock += 1000;
 	Host host(plugin);
@@ -293,8 +294,8 @@ TEST_CASE("DeluQ knobs: MODEL moved by the host lets go of none, and the host he
 
 TEST_CASE("DeluQ knobs: what is idle says why", "[deluq][knobs]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
-	auto& model = plugin.deluq().model;
+	Plugin plugin;
+	auto& model = plugin.model;
 	model.choosePreset(presetNamed("MINI", "A01 FAT BASS"));
 	CHECK_FALSE(model.knob(3).idle);
 	turn(plugin, 2, 0.0f); // no contour, so its times do nothing
@@ -320,7 +321,7 @@ TEST_CASE("DeluQ knobs: what is idle says why", "[deluq][knobs]") {
 
 TEST_CASE("DeluQ knobs: the next sound's wait while the last one still plays", "[deluq][knobs][audio]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
+	Plugin plugin;
 	plugin.prepareToPlay(44100.0, 512);
 	Played audio;
 	juce::MidiBuffer midi;
@@ -333,19 +334,19 @@ TEST_CASE("DeluQ knobs: the next sound's wait while the last one still plays", "
 	REQUIRE(manager.setupWithPatching() == Error::NONE);
 	set = manager.getUnpatchedParamSet();
 	auto const knob1 = [&] { return set->getValue(deluge::modulation::params::UNPATCHED_HOSTED_1); };
-	auto& knobs = plugin.deluq().knobs;
+	auto& knobs = plugin.knobs;
 	uint32_t const sound = knobs[0].word().sound;
 	turn(plugin, 0, 0.25f);
-	knobs.play(sound + 1, *set);
+	deluge::vst::Firmware13::playControls(knobs, sound + 1, *set);
 	CHECK(knob1() == hosted::Slot::kUnset);
-	knobs.play(sound, *set);
+	deluge::vst::Firmware13::playControls(knobs, sound, *set);
 	CHECK(knob1() == numbered::positionOf(0.25f));
-	plugin.deluq().model.choosePreset(presetNamed("303", "A02 ACID"));
+	plugin.model.choosePreset(presetNamed("303", "A02 ACID"));
 	CHECK(knobs[0].word().sound == sound + 1);
 	turn(plugin, 0, 0.75f);
-	knobs.play(sound, *set);
+	deluge::vst::Firmware13::playControls(knobs, sound, *set);
 	CHECK(knob1() == numbered::positionOf(0.25f));
-	knobs.play(sound + 1, *set);
+	deluge::vst::Firmware13::playControls(knobs, sound + 1, *set);
 	CHECK(knob1() == numbered::positionOf(0.75f));
 	plugin.releaseResources();
 }
@@ -366,8 +367,8 @@ TEST_CASE("DeluQ: another sound while a note is held makes no click", "[deluq][a
 	for (int const frames : {32, 512, 2048}) {
 		for (int const wait : {40, 41, 43}) {
 			INFO("blocks of " << frames << ", after " << wait);
-			SynthProcessor plugin;
-			plugin.deluq().model.choosePreset(presetNamed("M24", "M13 TWO SINES")); // smooth: any corner shows
+			Plugin plugin;
+			plugin.model.choosePreset(presetNamed("M24", "M13 TWO SINES")); // smooth: any corner shows
 			plugin.prepareToPlay(44100.0, frames);
 			Played audio;
 			juce::MidiBuffer midi;
@@ -377,7 +378,7 @@ TEST_CASE("DeluQ: another sound while a note is held makes no click", "[deluq][a
 			}
 			size_t const at = audio.audio.size();
 			REQUIRE(audio.loudest(at / 2) > 0.02f);
-			plugin.deluq().model.chooseSynth(1);
+			plugin.model.chooseSynth(1);
 			for (int i = 0; i < 8192; i += frames) {
 				audio.block(plugin, midi, frames);
 			}
@@ -390,8 +391,8 @@ TEST_CASE("DeluQ: another sound while a note is held makes no click", "[deluq][a
 
 TEST_CASE("DeluQ: a note that comes while the last sound fades plays on the next one", "[deluq][audio]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
-	plugin.deluq().model.choosePreset(presetNamed("M24", "M13 TWO SINES"));
+	Plugin plugin;
+	plugin.model.choosePreset(presetNamed("M24", "M13 TWO SINES"));
 	plugin.prepareToPlay(44100.0, 128);
 	Played audio;
 	juce::MidiBuffer midi;
@@ -399,7 +400,7 @@ TEST_CASE("DeluQ: a note that comes while the last sound fades plays on the next
 	for (int i = 0; i < 100; i++) {
 		audio.block(plugin, midi, 128);
 	}
-	plugin.deluq().model.choosePreset(presetNamed("303", "A05 DRIVEN"));
+	plugin.model.choosePreset(presetNamed("303", "A05 DRIVEN"));
 	midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(100)), 64);
 	for (int i = 0; i < 100; i++) {
 		audio.block(plugin, midi, 128);
@@ -413,13 +414,13 @@ TEST_CASE("DeluQ: the audio thread takes no memory for knobs, automation or anot
 	if (!deluge::vst::hasGlobalNewRtTrap()) {
 		SKIP("a sanitizer has taken new and delete");
 	}
-	SynthProcessor plugin;
+	Plugin plugin;
 	plugin.prepareToPlay(48000.0, 256);
 	juce::AudioBuffer<float> audio(2, 256);
 	juce::MidiBuffer midi, none;
 	midi.addEvent(juce::MidiMessage::noteOn(1, 60, juce::uint8(100)), 10);
 	midi.addEvent(juce::MidiMessage::noteOn(1, 64, juce::uint8(100)), 200);
-	auto& model = plugin.deluq().model;
+	auto& model = plugin.model;
 	deluge::vst::resetRtAllocViolationCounts();
 	for (int synth = 0; synth < 12; synth++) {
 		model.chooseSynth(synth % 6);

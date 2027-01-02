@@ -21,9 +21,10 @@ using ButtonKind = FrameButton::Kind;
 namespace deluge::vst {
 struct DeluqTests {
 	/// The audio thread's own sound as a preset, while there is no audio thread.
-	static std::string playing(SynthProcessor& plugin) {
-		ScopedEngineContext const scope(*plugin.ctx_);
-		return MemoryXMLSerializer::serializeSoundPatch(*plugin.sound_, plugin.paramManager_, *plugin.ctx_);
+	static std::string playing(deluq::Plugin& plugin) {
+		auto& its = deluq_test::firmware(plugin);
+		ScopedEngineContext const scope(*its.ctx_);
+		return MemoryXMLSerializer::serializeSoundPatch(*its.sound_, its.paramManager_, *its.ctx_);
 	}
 };
 } // namespace deluge::vst
@@ -64,7 +65,7 @@ struct Dice {
 /// The host's audio: blocks one after another until it is told to stop, on a thread of its own.
 class Audio {
 public:
-	Audio(SynthProcessor& plugin, uint32_t seed) : plugin_(plugin), dice_{std::mt19937(seed)} {}
+	Audio(Plugin& plugin, uint32_t seed) : plugin_(plugin), dice_{std::mt19937(seed)} {}
 	void start(double rate, int frames) {
 		plugin_.prepareToPlay(rate, frames);
 		frames_ = frames;
@@ -168,7 +169,7 @@ private:
 		}
 	}
 
-	SynthProcessor& plugin_;
+	Plugin& plugin_;
 	Dice dice_;
 	std::thread thread_;
 	std::atomic<bool> stop_{false};
@@ -187,8 +188,8 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 	for (int seed = first; seed < first + 3; seed++) {
 		INFO("DELUQ_RANDOM_SEED=" << seed << " DELUQ_RANDOM_STEPS=" << steps);
 		Dice dice{std::mt19937(uint32_t(seed))};
-		SynthProcessor plugin;
-		auto& model = plugin.deluq().model;
+		Plugin plugin;
+		auto& model = plugin.model;
 		auto editor = std::make_unique<DeluqEditor>(plugin);
 		Audio audio(plugin, uint32_t(seed) + 1000);
 		deluge::vst::resetRtAllocViolationCounts();
@@ -278,7 +279,7 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 			}
 			editor->window().refresh();
 			model.tick();
-			plugin.drainRetiredSnapshotsForUi();
+			firmware(plugin).drainRetiredSnapshotsForUi();
 			std::this_thread::sleep_for(std::chrono::microseconds(dice(2000)));
 		}
 		editor.reset();
@@ -319,17 +320,17 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 		model.tick();
 
 		auto const last = saved(plugin);
-		SynthProcessor again;
+		Plugin again;
 		load(again, last);
 		CHECK(saved(again) == last);
 		for (int i = 0; i < kKnobs; i++) {
 			CHECK(std::abs(again.getParameters()[i]->getValue() - plugin.getParameters()[i]->getValue()) < 0.0000001f); // a sound keeps 32 bits of it
-			CHECK(again.deluq().knobs[i].word().set() == plugin.deluq().knobs[i].word().set());
+			CHECK(again.knobs[i].word().set() == plugin.knobs[i].word().set());
 		}
 		// What the audio thread plays, value by value, is what was saved
 		CHECK(differences(soundIn(last), deluge::vst::DeluqTests::playing(plugin)) == "");
 		CHECK(differences(soundIn(last), deluge::vst::DeluqTests::playing(again)) == "");
-		SynthProcessor third; // and from the same start they sound the same
+		Plugin third; // and from the same start they sound the same
 		load(third, last);
 		load(plugin, last);
 		CHECK(played(plugin, 48) == played(third, 48));

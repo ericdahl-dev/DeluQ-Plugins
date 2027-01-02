@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The sounds that the plugin and the board's build of DeluQ both play, for tests/board/report.py to compare.
 
-  sounds.py <folder>   writes for each sound <name>.preset and <name>.notes, for the plugin, and <name>.XML, a song, for the board,
+  sounds.py <folder> [303]
+                       writes for each sound <name>.preset and <name>.notes, for the plugin, and <name>.XML, a song, for the board,
                        and <name>+later.XML, the song with its notes later (itself.py)
+                       303: only the sounds for the build with the board's own engine (same.py)
 """
 import glob
 import os
@@ -128,11 +130,19 @@ def all_sounds():
     return [*presets(), *without_rests(), *around_a_synth(), *drum_settings()]
 
 
+def of_the_303():
+    """Each preset of the 303, with four lines of notes: with rests, sliding, short, and uneven: off the beat, accented, sliding or not."""
+    for preset in presets():
+        if 'hostedEngine="303"' in preset.preset:
+            for kind in ("", "-legato", "-short-rests", "-uneven"):
+                yield Sound(f"{preset.name}{kind}", "The 303", preset.preset, os.path.join(HERE, f"notes{kind}.txt"))
+
+
 def main(arguments):
-    if len(arguments) != 1:
+    if len(arguments) not in (1, 2) or arguments[1:] not in ([], ["303"]):
         sys.exit(__doc__)
     os.makedirs(arguments[0], exist_ok=True)
-    for sound in all_sounds():
+    for sound in of_the_303() if arguments[1:] else all_sounds():
         notes = make_song.read_notes(sound.notes)
         files = [
             (".preset", sound.preset),
