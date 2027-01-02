@@ -32,7 +32,7 @@ endblock()
 # The six synths, as the board builds them
 add_subdirectory("${board}/deluge/hosted" hosted)
 target_link_libraries(Fm18pEngine PRIVATE deluge_sanitizer_options)
-target_compile_options(Fm18pEngine PRIVATE -fsigned-char)
+target_compile_options(Fm18pEngine PRIVATE -fsigned-char -fwrapv) # as the normal plugin's are
 set_target_properties(Fm18pEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 file(STRINGS files.txt board_FILES REGEX "^[^#]")
