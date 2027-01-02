@@ -26,12 +26,7 @@ endif()
 add_executable(trial_render trial_render/trial_render.cpp rt_safety/rt_global_new_trap.cpp)
 target_link_libraries(trial_render PRIVATE deluge_core deluge_build_options)
 
-# The plugin trial's host of the built VST3 (trial_host/trial_host.cpp)
-add_executable(trial_host trial_host/trial_host.cpp)
-target_compile_definitions(trial_host PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
-target_link_libraries(trial_host PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags deluge_build_options)
-target_compile_features(trial_host PRIVATE cxx_std_23)
+include(trial_host/trial_host.cmake)
 
 # The latency trial's onset finder, alone
 add_executable(trial_onset_test trial_host/onset_test.cpp)

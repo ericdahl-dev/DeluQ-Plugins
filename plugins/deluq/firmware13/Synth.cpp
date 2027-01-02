@@ -1,9 +1,6 @@
-// DeluQ's six synths as the shell asks them (../DeluqEngine.h), by engine/hosted.
-#include "host_shim/engine_context.h"
-#include "host_shim/vst_sound.h"
-#include "host_shim/xml_memory_io.h"
+// DeluQ's six synths as the shell asks them (../DeluqEngine.h), by engine/hosted. The build with the board's engine has this file too, and
+// so it takes nothing of the engine around the synths.
 #include "hosted/numbered_values.h"
-#include "modulation/params/param_manager.h"
 #include "plugins/deluq/DeluqEngine.h"
 
 namespace deluq {
@@ -71,19 +68,6 @@ private:
 
 std::unique_ptr<Synth> makeSynth() {
 	return std::make_unique<HostedSynth>();
-}
-
-std::string rewritten(std::string_view xml) {
-	auto const context = std::make_unique<deluge::vst::EngineContext>();
-	deluge::vst::ScopedEngineContext const scope(*context);
-	auto const sound = std::make_unique<deluge::vst::VstSound>();
-	ParamManagerForTimeline params;
-	std::string text;
-	if (deluge::vst::loadSoundPatchFromXml(xml, *context, *sound, params).error == Error::NONE) {
-		text = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, params, *context);
-	}
-	sound->killAllVoices();
-	return text;
 }
 
 char const* synthName(int synth) {

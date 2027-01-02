@@ -1,0 +1,40 @@
+Three places that take a pointer or a class for 32 bits wide, as they are on the board.
+
+A song's key for a sound's values is its address, which is only ever looked for in a list that is empty here. The pool's check that a
+part of a physical voice fits a slot of 1,024 bytes holds on the board; here pointers make it larger, and no physical voice is made.
+A member function as an algorithm's argument doesn't compile with this computer's library. No sound changes.
+
+diff --git a/deluge/src/deluge/model/mod_controllable/ModFXProcessor.cpp b/deluge/src/deluge/model/mod_controllable/ModFXProcessor.cpp
+index b252a992..6c083695 100644
+--- a/deluge/src/deluge/model/mod_controllable/ModFXProcessor.cpp
++++ b/deluge/src/deluge/model/mod_controllable/ModFXProcessor.cpp
+@@ -352,5 +352,6 @@ void ModFXProcessor::processPhaserInMono(std::span<q31_t> buffer, int32_t modFXR
+ 	}
+ 	phaserMemory = StereoSample::fromMono(phased);
+-	std::ranges::transform(memory, std::begin(allpassMemory), StereoSample::fromMono);
++	std::ranges::transform(memory, std::begin(allpassMemory),
++	                       [](q31_t value) { return StereoSample::fromMono(value); });
+ }
+ 
+diff --git a/deluge/src/deluge/model/voice/physical_memory.cpp b/deluge/src/deluge/model/voice/physical_memory.cpp
+index 453bed54..40ba2e55 100644
+--- a/deluge/src/deluge/model/voice/physical_memory.cpp
++++ b/deluge/src/deluge/model/voice/physical_memory.cpp
+@@ -37,5 +37,5 @@ PhysicalPool& physicalPartPool() {
+ 	// The allocator rounds a request and its 8-byte header up to a power of two, in MemoryRegion::padSize(): past 1016
+ 	// bytes every part would take a 2 KB block, doubling the pool
+-	static_assert(sizeof(Part) + alignof(Part) - 1 + 8 <= 1024, "a physical part no longer fits a 1 KB pool block");
++	static_assert(sizeof(void*) > 4 || sizeof(Part) + alignof(Part) - 1 + 8 <= 1024, "a physical part no longer fits a 1 KB pool block");
+ 	static PhysicalPool pool{sizeof(Part) + alignof(Part) - 1};
+ 	return pool;
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index e9639aa2..98837fb9 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -3429,5 +3429,5 @@ void Sound::ensureInaccessibleParamPresetValuesWithoutKnobsAreZero(Song* song) {
+ 
+ 	// We gotta do this for any backedUpParamManagers too!
+-	int32_t i = song->backedUpParamManagers.search((uint32_t)(ModControllableAudio*)this,
++	int32_t i = song->backedUpParamManagers.search((uint32_t)(uintptr_t)(ModControllableAudio*)this,
+ 	                                               GREATER_OR_EQUAL); // Search by first word only.
+ 

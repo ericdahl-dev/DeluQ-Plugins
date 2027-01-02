@@ -1,13 +1,6 @@
 # DeluQ: the plugin with DeluQ's own six synths, whose sound the engine behind DeluqEngine.h makes. Its name, codes and bundle ID are its
 # own, so it stands beside deluge-vst's plugins, which it began as, on a computer that has both.
-file(GLOB deluq_PRESETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/presets/*.XML")
-juce_add_binary_data(DeluqPresets NAMESPACE deluq_presets HEADER_NAME DeluqPresets.h SOURCES ${deluq_PRESETS})
-set_target_properties(DeluqPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-# The window's fonts, under the SIL Open Font License (fonts/OFL-*.txt)
-file(GLOB deluq_FONTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/fonts/*.ttf")
-juce_add_binary_data(DeluqFonts NAMESPACE deluq_fonts HEADER_NAME DeluqFonts.h SOURCES ${deluq_FONTS})
-set_target_properties(DeluqFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+include(data.cmake)
 
 juce_add_plugin(DeluQ
     VERSION ${PROJECT_VERSION}

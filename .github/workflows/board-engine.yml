@@ -25,6 +25,17 @@ jobs:
       - id: read
         run: echo "commit=$(cat engine/board/commit.txt)" >>"$GITHUB_OUTPUT"
 
+  # In order, without fuzz, each that is there: patch.sh. Here, so that it says so in seconds
+  patches:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          commit=$(cat engine/board/commit.txt)
+          curl -fsSL "https://github.com/ericdahl-dev/DeluQ/archive/$commit.tar.gz" | tar xz
+          engine/board/patch.sh "DeluQ-$commit" patched
+
   board:
     needs: named
     uses: ./.github/workflows/play-board.yml
@@ -51,28 +62,47 @@ jobs:
           sudo apt-get install -y gcc-14 g++-14 ccache ninja-build pkg-config xvfb libasound2-dev libfreetype-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
             libgl1-mesa-dev libgtk-3-dev
-      - uses: actions/cache/restore@v6
+      - name: Restore what the build fetches
+        id: deps
+        uses: actions/cache@v6
         with:
           path: |
-            build/linux-release/_deps/*-src
-            build/linux-release/_deps/*-subbuild
-          key: deps-linux-${{ hashFiles('CMakeLists.txt') }}
-      - uses: actions/cache/restore@v6
+            build/linux-board-engine/_deps/*-src
+            build/linux-board-engine/_deps/*-subbuild
+          key: deps-board-engine-${{ hashFiles('CMakeLists.txt', 'engine/board/commit.txt') }}
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
         with:
           path: .ccache
-          key: ccache-linux-none
-          restore-keys: ccache-linux-
+          key: ccache-engine-board-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-engine-board-
+      - name: Configure
+        run: cmake --preset linux-board-engine
       - name: Build
         run: |
-          cmake --preset linux-release
-          cmake --build --preset linux-release --target DeluQ_VST3 trial_host
+          status=0
+          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 trial_host -- -k 0 >build.log 2>&1 || status=$?
+          grep -E 'error|undefined reference|FAILED|multiple definition' build.log | sort | uniq -c | sort -rn | head -150 || true
+          tail -5 build.log
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+      - name: Save the compiler cache
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-engine-board-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Play
         run: |
-          plugin=$(find build/linux-release/plugins/deluq -name DeluQ.vst3 -type d | head -1)
+          plugin=$(find build/linux-board-engine/plugins/deluq/board -name DeluqBoardForTests.vst3 -type d | head -1)
           python3 tests/board/sounds.py sounds 303
           mkdir -p plugin
           for sound in sounds/*.preset; do
-            xvfb-run -a tests/board/play_plugin.sh build/linux-release/tests/trial_host "$plugin" "$plugin" sounds plugin "$(basename "$sound" .preset)"
+            xvfb-run -a tests/board/play_plugin.sh build/linux-board-engine/plugins/deluq/board/trial_host "$plugin" "$plugin" sounds plugin "$(basename "$sound" .preset)"
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -96,44 +126,3 @@ jobs:
           python3 tests/board/same.py renders/played-by-plugin renders/played-by-board-named sounds >table.md || status=$?
           tee -a "$GITHUB_STEP_SUMMARY" <table.md
           exit "$status"
-
-  # Which of the firmware's files compile as they are for a computer with 64-bit pointers: a count, nothing more
-  as-it-is:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CC: gcc-14
-      CXX: g++-14
-    steps:
-      - uses: actions/checkout@v7
-      - name: The named commit of DeluQ
-        run: echo "commit=$(cat engine/board/commit.txt)" >>"$GITHUB_ENV"
-      - uses: actions/checkout@v7
-        with:
-          repository: ericdahl-dev/DeluQ
-          ref: ${{ env.commit }}
-          path: deluq
-          persist-credentials: false
-      - name: Tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-14 g++-14 ninja-build libasound2-dev
-      - name: Configure
-        run: |
-          cmake -S deluq/deluge/tests -B sweep -G Ninja -DDELUGE_HOST_64BIT=ON -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON \
-            -DDELUGE_HOST_OPT=-O1 -DDELUGE_HOST_DEBUG_INFO=-g0
-      - name: Compile, as far as it goes
-        run: |
-          ninja -C sweep -k 0 HostedFirmware FirmwareAudioEngine >sweep.log 2>&1 || true
-          ninja -C sweep -k 0 Fm18pEngine >>sweep.log 2>&1 || true
-          mkdir -p swept
-          (cd sweep && find . -name '*.o' | sort) >swept/compiled.txt
-          grep -E '^FAILED' sweep.log | sort >swept/failed.txt || true
-          grep -E 'error:' sweep.log | sort | uniq -c | sort -rn >swept/errors.txt || true
-          gzip <sweep.log >swept/sweep.log.gz
-          (cd sweep && find . -name '*.o' -print0 | xargs -0 nm -A) | gzip >swept/symbols.gz || true
-          wc -l swept/compiled.txt swept/failed.txt; head -c 20000 swept/errors.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swept
-          path: swept

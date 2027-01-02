@@ -30,6 +30,7 @@ include(FetchContent)
 option(DELUGE_VST_BUILD_HOST "Build JUCE AudioPluginHost extras for interactive Tier 3 testing" OFF)
 option(DELUGE_VST_ENABLE_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(DELUGE_VST_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+option(DELUQ_BOARD_ENGINE "Build only the plugin for tests that plays with the board's own engine (engine/board)" OFF)
 option(DELUGE_VST_ENABLE_DSP_BOUNDS_CHECK "Enable DELUGE_DSP_BOUNDS_CHECK=1 in dsp/reverb/fx_engine.hpp" OFF)
 
 if(DELUGE_VST_ENABLE_ASAN AND DELUGE_VST_ENABLE_TSAN)
@@ -283,6 +284,13 @@ target_compile_features(r8brain PUBLIC cxx_std_23)
 set_target_properties(r8brain PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
+
+# Nothing else with it: the two engines have files, targets and names in common
+if(DELUQ_BOARD_ENGINE)
+    add_subdirectory(engine/board)
+    add_subdirectory(plugins/deluq/board)
+    return()
+endif()
 
 add_subdirectory(engine)
 add_subdirectory(common)

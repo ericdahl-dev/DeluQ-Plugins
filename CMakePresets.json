@@ -44,6 +44,14 @@
       }
     },
     {
+      "name": "linux-board-engine",
+      "displayName": "Linux Release, the plugin for tests with the board's engine (Ninja)",
+      "inherits": "linux-release",
+      "cacheVariables": {
+        "DELUQ_BOARD_ENGINE": "ON"
+      }
+    },
+    {
       "name": "linux-asan",
       "displayName": "Linux ASan + UBSan (Ninja, Bounds Check)",
       "inherits": "base",

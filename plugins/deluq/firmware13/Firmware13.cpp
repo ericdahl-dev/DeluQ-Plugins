@@ -2157,3 +2157,16 @@ void Firmware13::setDx7Feedback(int sourceIndex, uint8_t feedback0To7) {
 std::unique_ptr<deluq::Engine> deluq::makeEngine(Controls const& controls) {
 	return std::make_unique<deluge::vst::Firmware13>(controls);
 }
+
+std::string deluq::rewritten(std::string_view xml) {
+	auto const context = std::make_unique<deluge::vst::EngineContext>();
+	deluge::vst::ScopedEngineContext const scope(*context);
+	auto const sound = std::make_unique<deluge::vst::VstSound>();
+	ParamManagerForTimeline params;
+	std::string text;
+	if (deluge::vst::loadSoundPatchFromXml(xml, *context, *sound, params).error == Error::NONE) {
+		text = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, params, *context);
+	}
+	sound->killAllVoices();
+	return text;
+}

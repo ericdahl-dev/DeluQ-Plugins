@@ -2,8 +2,9 @@
 // or of common/ but what lies behind this one; tests/interface/check.py holds that. Behind it is firmware13/, which drives the engine of the
 // Deluge firmware 1.3 with DeluQ's six synths.
 //
-// A second engine would be a folder beside firmware13/ that defines the functions at the end of this file, and a test build would choose
-// one by which folder's sources CMake gives the targets (sources.cmake). Not both in one program: they have files and names in common.
+// A second engine is a folder beside firmware13/ that defines the functions at the end of this file: board/, with the engine that the board
+// has, for tests. CMake gives the targets one folder's sources or the other's (sources.cmake). Not both in one program: they have files and
+// names in common.
 #pragma once
 #include <array>
 #include <cstdint>

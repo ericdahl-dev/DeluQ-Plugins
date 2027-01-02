@@ -32,8 +32,16 @@ set(DELUQ_SCREEN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/rgb_pad_button.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/seven_seg_display.cpp"
 )
-# What makes the sound, behind DeluqEngine.h. Another engine's folder would be chosen here.
+# What makes the sound, behind DeluqEngine.h
 set(DELUQ_ENGINE_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/firmware13/Firmware13.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/firmware13/Synth.cpp"
 )
+# Or, in a build of its own (DELUQ_BOARD_ENGINE), the board's engine
+if(DELUQ_BOARD_ENGINE)
+    set(DELUQ_ENGINE_SOURCES
+        "${CMAKE_CURRENT_LIST_DIR}/board/Board.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/board/Playing.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/firmware13/Synth.cpp"
+    )
+endif()

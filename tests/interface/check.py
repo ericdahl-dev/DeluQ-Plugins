@@ -2,7 +2,7 @@
 """DeluQ's shell and windows reach the engine only through plugins/deluq/DeluqEngine.h.
 
 Follows every #include "..." from the files of plugins/deluq, as the compiler would, and fails if one ends in the engine, in the code
-that drives it (plugins/deluq/firmware13) or names one of their namespaces. The interface itself is held to the same.
+that drives it (plugins/deluq/firmware13 and plugins/deluq/board) or names one of their namespaces. The interface itself is held to the same.
 
 The Deluge's synth screens (plugins/deluq/deluge_screens) aren't there yet: screens.txt lists each place where they still reach the
 engine, and this fails if a place is added or has gone without the list. `check.py --write` writes the list anew.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHELL = "plugins/deluq"
-DRIVER = SHELL + "/firmware13"
+DRIVERS = (SHELL + "/firmware13/", SHELL + "/board/")
 SCREENS = SHELL + "/deluge_screens"
 INTERFACE = SHELL + "/DeluqEngine.h"
 LIST = "tests/interface/screens.txt"
@@ -45,7 +45,7 @@ def resolve(root, name, by):
 
 def is_engine(root, path):
     its = path.relative_to(root.resolve()).as_posix()
-    return its.startswith("engine/") or its.startswith(DRIVER + "/")
+    return its.startswith("engine/") or its.startswith(DRIVERS)
 
 
 def faults(root=ROOT):
