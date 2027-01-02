@@ -1,0 +1,56 @@
+# The second build of DeluQ, for tests alone: the same shell with the board's own engine (engine/board) behind DeluqEngine.h.
+name: the board's engine
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [board-engine]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: board-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Which of the firmware's files compile as they are for a computer with 64-bit pointers: a count, nothing more
+  as-it-is:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v7
+      - name: The named commit of DeluQ
+        run: echo "commit=$(cat engine/board/commit.txt)" >>"$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          repository: ericdahl-dev/DeluQ
+          ref: ${{ env.commit }}
+          path: deluq
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-14 g++-14 ninja-build libasound2-dev
+      - name: Configure
+        run: |
+          cmake -S deluq/deluge/tests -B sweep -G Ninja -DDELUGE_HOST_64BIT=ON -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON \
+            -DDELUGE_HOST_OPT=-O1 -DDELUGE_HOST_DEBUG_INFO=-g0
+      - name: Compile, as far as it goes
+        run: |
+          ninja -C sweep -k 0 HostedFirmware FirmwareAudioEngine >sweep.log 2>&1 || true
+          ninja -C sweep -k 0 Fm18pEngine >>sweep.log 2>&1 || true
+          mkdir -p swept
+          (cd sweep && find . -name '*.o' | sort) >swept/compiled.txt
+          grep -E '^FAILED' sweep.log | sort >swept/failed.txt || true
+          grep -E 'error:' sweep.log | sort | uniq -c | sort -rn >swept/errors.txt || true
+          gzip <sweep.log >swept/sweep.log.gz
+          (cd sweep && find . -name '*.o' -print0 | xargs -0 nm -A) | gzip >swept/symbols.gz || true
+          wc -l swept/compiled.txt swept/failed.txt; head -c 20000 swept/errors.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swept
+          path: swept
