@@ -75,7 +75,7 @@ void Sound::renderReverb(ReverbSettings const& settings, std::span<StereoSample 
 	}
 
 	// A track's file, and what the DeluQ plugin gives, is the engine's level with four doublings. A send of 50 gives the reverb a
-	// sixteenth of left and right added (as deluge_fx's reverbReturn, which was measured against the engine).
+	// sixteenth of left and right added (the test that compares the two has it measured against the engine).
 	alignas(64) std::array<int32_t, kMostFrames> sent;
 	alignas(64) std::array<StereoSample, kMostFrames> wet{};
 	for (size_t i = 0; i < in.size(); i++) {

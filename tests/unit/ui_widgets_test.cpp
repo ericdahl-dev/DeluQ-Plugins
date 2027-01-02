@@ -11,7 +11,6 @@
 #include "common/ui/envelope_graph.h"
 #include "common/ui/filter_curve_display.h"
 #include "common/ui/fx_visualizers.h"
-#include "common/ui/gold_encoder.h"
 #include "common/ui/lfo_graph.h"
 #include "common/ui/mod_source_pill.h"
 #include "common/ui/osc_wave_display.h"
@@ -119,20 +118,6 @@ TEST_CASE("UiWidgetsTest: DelugeTheme PatchSource colors and pure-2D widget pixe
 		REQUIRE(countDifferingPixels(imgMod, imgDim) > 100);
 
 		knob.setLookAndFeel(nullptr);
-	}
-
-	// 2. GoldEncoder: 0% vs 100% (gold dial + 4-LED ladder)
-	{
-		SynthProcessor proc;
-		GoldEncoder enc("POST LEVEL");
-		enc.bindParameter(proc.getApvts(), "volume");
-
-		setParamNorm(proc, "volume", 0.0f);
-		const auto img0 = renderToImage(enc);
-
-		setParamNorm(proc, "volume", 1.0f);
-		const auto img100 = renderToImage(enc);
-		REQUIRE(countDifferingPixels(img0, img100) > 60);
 	}
 
 	// 3. RgbPadButton: Off vs Dim vs Lit

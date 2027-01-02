@@ -1,14 +1,17 @@
 // DeluQ FX, as a host uses it: what a return track gets back is the song's reverb or HAZE, at every rate, and a saved set has it again.
 #include "DeluqFxProcessor.h"
 #include "haze/haze_texture.h"
+#include "common/block_resampler.h"
 #include "common/denormal_guard.h"
+#include "host_shim/engine_context.h"
 #include "host_shim/memory_shim.h"
-#include "plugins/deluge_fx/FxProcessor.h"
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <memory>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -174,26 +177,66 @@ TEST_CASE("DeluQ FX: what a value says can be typed in", "[deluqfx]") {
 	CHECK(typed("Reverb High-pass", "200") == "200 Hz");
 }
 
-// deluge_fx's reverbReturn was measured against the engine: its level is the song's.
+/// The engine's own reverb as the return of a song whose tracks are what comes in, each with a send of 50. Its level was measured against the
+/// engine: a track file is the engine's own level with four doublings, and such a send gives the reverb a sixteenth of left and right added.
+class SongReverb {
+public:
+	explicit SongReverb(int model) {
+		resampler_.prepare(BlockResampler::Mode::FxStereoInOut, 44100, 512);
+		auto& reverb = context_->reverb;
+		reverb.setModel(static_cast<deluge::dsp::Reverb::Model>(model));
+		reverb.setRoomSize(0.5f);
+		reverb.setDamping(0.25f);
+		reverb.setWidth(0.75f);
+		reverb.setHPF(0.125f);
+		reverb.setLPF(0.625f);
+	}
+	int latency() const { return resampler_.getLatencySamples(); }
+	Heard played(Heard const& in) {
+		deluge::vst::ScopedNoDenormalsGuard const noDenormals;
+		deluge::vst::ScopedEngineContext const scope(*context_);
+		Heard out(in.size());
+		std::array<float, 512> left, right;
+		for (size_t at = 0; at < in.size(); at += left.size()) {
+			size_t const frames = std::min(left.size(), in.size() - at);
+			for (size_t i = 0; i < frames; i++) {
+				left[i] = in[at + i].l;
+				right[i] = in[at + i].r;
+			}
+			resampler_.process(left.data(), right.data(), left.data(), right.data(), int(frames), {}, &chunk, this);
+			for (size_t i = 0; i < frames; i++) {
+				out[at + i] = {left[i], right[i]};
+			}
+		}
+		return out;
+	}
+
+private:
+	using BlockResampler = deluge::vst::BlockResampler;
+	static void chunk(void* self, std::span<StereoSample const> in, std::span<StereoSample> out, std::span<BlockResampler::TimedMidiEvent const>) {
+		auto& context = *static_cast<SongReverb*>(self)->context_;
+		for (size_t i = 0; i < out.size(); i++) {
+			context.reverbMemory[i] = int32_t((int64_t(in[i].l) + in[i].r) >> 8);
+			out[i] = StereoSample{0, 0};
+		}
+		context.reverb.setPanLevels(1 << 29, 1 << 29);
+		context.reverb.process(std::span<int32_t>(context.reverbMemory.data(), out.size()), out);
+		auto const level = [](int32_t sample) { return int32_t(std::clamp<int64_t>(int64_t(sample) << 4, INT32_MIN, INT32_MAX)); };
+		for (auto& sample : out) {
+			sample = StereoSample{level(sample.l), level(sample.r)};
+		}
+	}
+
+	std::unique_ptr<deluge::vst::EngineContext> const context_ = std::make_unique<deluge::vst::EngineContext>();
+	BlockResampler resampler_;
+};
+
 TEST_CASE("DeluQ FX: the reverb is the song's, in all three models", "[deluqfx]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const in = noise(0.25f);
 	for (int model = 0; model < 3; model++) {
 		INFO("model " << model);
-		deluge::vst::FxProcessor engine;
-		auto const root = juce::parseXML(juce::String(stateOf(engine)));
-		REQUIRE(root != nullptr);
-		root->setAttribute("reverbReturn", 1);
-		auto* const reverb = root->getChildByName("reverb");
-		REQUIRE(reverb != nullptr);
-		reverb->setAttribute("model", model);
-		reverb->setAttribute("room", 0.5);
-		reverb->setAttribute("damp", 0.25);
-		reverb->setAttribute("width", 0.75);
-		reverb->setAttribute("hpf", 0.125);
-		reverb->setAttribute("lpf", 0.625);
-		load(engine, root->toString().toStdString());
-
+		SongReverb song(model);
 		DeluqFxProcessor plugin;
 		set(plugin, "Reverb Model", float(model));
 		set(plugin, "Reverb Room", 0.5f);
@@ -201,8 +244,8 @@ TEST_CASE("DeluQ FX: the reverb is the song's, in all three models", "[deluqfx]"
 		set(plugin, "Reverb Width", 0.75f);
 		set(plugin, "Reverb High-pass", 0.125f);
 		set(plugin, "Reverb Low-pass", 0.625f);
-		REQUIRE(plugin.getLatencySamples() == engine.getLatencySamples());
-		double const differs = under(played(plugin, in, 44100, {512, 1, 700, 64}), played(engine, in));
+		REQUIRE(plugin.getLatencySamples() == song.latency());
+		double const differs = under(played(plugin, in, 44100, {512, 1, 700, 64}), song.played(in));
 		INFO(differs << " dB");
 		CHECK(differs < -90);
 	}

@@ -11,7 +11,7 @@
 
 namespace deluge::vst::ui {
 
-/// Compact FX stage curve/envelope preview widget shared across DelugeSynth FX tab and DelugeFX Rack.
+/// Compact FX stage curve/envelope preview widget of the FX tab.
 class MiniFxCurveDisplay final : public juce::Component {
 public:
 	enum class Kind : uint8_t { DriveFold, LofiCrush, ModFx, Delay, Stutter, Reverb };

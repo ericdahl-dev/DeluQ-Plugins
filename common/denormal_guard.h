@@ -16,14 +16,6 @@ inline constexpr int kDelugeSynthOutputHeadroomBits = 4;
 inline constexpr double kDelugeSynthOutputScale =
     static_cast<double>(1u << kDelugeSynthOutputHeadroomBits); // +24.08 dB (matches Deluge Song->DAC ~+25.45 dB)
 
-// DelugeFX scales DAW full-scale Q31 down into Deluge's internal fixed-point bus domain on input
-// (RMSFeedbackCompressor tanh ceiling 2^26, 24dB Drive/Clipping 2^25, Reverb *30, MIX << 5) and back up on output.
-inline constexpr int kDelugeFxBusHeadroomBits = 5;
-inline constexpr double kDelugeFxBusOutputScale =
-    static_cast<double>(1u << kDelugeFxBusHeadroomBits); // +30.10 dB
-inline constexpr double kDelugeFxBusInputScale =
-    1.0 / kDelugeFxBusOutputScale; // -30.10 dB
-
 struct ScopedNoDenormalsGuard {
 	juce::ScopedNoDenormals juceGuard;
 };

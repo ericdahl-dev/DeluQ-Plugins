@@ -13,7 +13,6 @@ add_library(deluge_vst_common STATIC
     ui/envelope_graph.cpp
     ui/filter_curve_display.cpp
     ui/fx_visualizers.cpp
-    ui/gold_encoder.cpp
     ui/lfo_graph.cpp
     ui/mod_source_pill.cpp
     ui/osc_wave_display.cpp

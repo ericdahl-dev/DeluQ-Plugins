@@ -288,11 +288,6 @@ add_subdirectory(engine)
 add_subdirectory(common)
 add_subdirectory(plugins/deluq)
 add_subdirectory(plugins/deluq_fx)
-# One of the two plugins this repo began as, which their developer publishes
-option(DELUQ_BUILD_ORIGINALS "Build DelugeFX too" OFF)
-if(DELUQ_BUILD_ORIGINALS)
-    add_subdirectory(plugins/deluge_fx)
-endif()
 
 if(BUILD_TESTING)
     FetchContent_Declare(
