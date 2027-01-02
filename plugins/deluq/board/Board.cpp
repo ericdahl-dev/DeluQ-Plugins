@@ -152,7 +152,7 @@ private:
 		sound.synth = int(std::ranges::find(hosted::kEngines, slot.kind(), &hosted::EngineInfo::kind) - std::begin(hosted::kEngines));
 		auto* const set = next.playing->values().getUnpatchedParamSet();
 		for (int i = 0; i < kKnobs; i++) {
-			sound.positions[size_t(i)] = set->getValue(params::UNPATCHED_HOSTED_1 + i);
+			sound.positions[size_t(i)] = set->params[params::UNPATCHED_HOSTED_1 + i].getCurrentValue();
 		}
 		char record[hosted::Slot::kMaxRecordText];
 		if (slot.recordText(record) != 0) {

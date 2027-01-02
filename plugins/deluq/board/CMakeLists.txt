@@ -40,3 +40,19 @@ target_link_libraries(DeluqBoardForTests
 )
 
 include(${CMAKE_SOURCE_DIR}/tests/trial_host/trial_host.cmake)
+
+# What the audio thread may not do, and copies side by side
+add_executable(board_engine_test
+    "${CMAKE_SOURCE_DIR}/tests/board_engine/board_engine_test.cpp"
+    "${CMAKE_SOURCE_DIR}/tests/rt_safety/rt_global_new_trap.cpp"
+    "${CMAKE_SOURCE_DIR}/engine/host_shim/memory_shim.cpp"
+    "${CMAKE_SOURCE_DIR}/plugins/deluq/DeluqPresetList.cpp"
+    ${DELUQ_ENGINE_SOURCES} ${board_COMMON})
+target_include_directories(board_engine_test PRIVATE ${CMAKE_SOURCE_DIR})
+# For these two alone: engine/hosted, the older engine's synths, is in there too
+set_source_files_properties("${CMAKE_SOURCE_DIR}/tests/rt_safety/rt_global_new_trap.cpp" "${CMAKE_SOURCE_DIR}/engine/host_shim/memory_shim.cpp"
+    PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/engine")
+target_compile_definitions(board_engine_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
+target_link_libraries(board_engine_test PRIVATE DeluqPresets BoardEngine r8brain juce::juce_audio_basics
+    juce::juce_recommended_config_flags deluge_build_options)
+add_test(NAME "The board's engine: no memory on the audio thread, copies at once, refusals" COMMAND board_engine_test)

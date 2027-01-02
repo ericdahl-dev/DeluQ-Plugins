@@ -40,7 +40,7 @@ list(TRANSFORM board_FILES PREPEND "${firmware}/")
 add_library(BoardEngine STATIC ${board_FILES} "${CMAKE_CURRENT_BINARY_DIR}/version/version.cpp"
     stand_ins/files.cpp stand_ins/not_here.cpp stand_ins/per_plugin.cpp stand_ins/song.cpp)
 # The stand-ins first: a header of the same name is taken from there
-target_include_directories(BoardEngine PUBLIC
+target_include_directories(BoardEngine SYSTEM PUBLIC
     stand_ins
     "${CMAKE_CURRENT_BINARY_DIR}/version"
     "${board}/deluge"

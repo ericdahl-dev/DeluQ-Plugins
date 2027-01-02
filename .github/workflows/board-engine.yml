@@ -81,7 +81,7 @@ jobs:
       - name: Build
         run: |
           status=0
-          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 trial_host -- -k 0 >build.log 2>&1 || status=$?
+          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 trial_host board_engine_test -- -k 0 >build.log 2>&1 || status=$?
           grep -E 'error|undefined reference|FAILED|multiple definition' build.log | sort | uniq -c | sort -rn | head -150 || true
           tail -5 build.log
           exit "$status"
@@ -96,6 +96,12 @@ jobs:
         with:
           path: .ccache
           key: ccache-engine-board-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: No memory on the audio thread, copies at once, refusals
+        run: build/linux-board-engine/plugins/deluq/board/board_engine_test
+      - name: No globals that change but those known
+        run: |
+          nm -C --defined-only build/linux-board-engine/engine/board/libBoardEngine.a | grep -E '^[0-9a-f]+ [DdBbSsGgCcu] ' | cut -d' ' -f2- | sort | uniq -c
+          echo; nm -C --defined-only build/linux-board-engine/engine/board/hosted/libFm18pEngine.a | grep -E '^[0-9a-f]+ [DdBbSsGgCcu] ' | cut -d' ' -f2- | sort | uniq -c
       - name: Play
         run: |
           plugin=$(find build/linux-board-engine/plugins/deluq/board -name DeluqBoardForTests.vst3 -type d | head -1)
