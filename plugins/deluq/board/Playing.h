@@ -6,8 +6,10 @@
 #include "modulation/arpeggiator.h"
 #include "per_plugin.h"
 #include "processing/sound/sound.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -43,6 +45,12 @@ enum class Refusal {
 inline constexpr int kSettings = 8;
 std::vector<Setting> settingTable();
 std::string settingText(int setting, int32_t value);
+
+/// As the board writes a track to a file (DeluQ's track_tap.cpp)
+inline int32_t loud(int32_t sample) {
+	using Limits = std::numeric_limits<int32_t>;
+	return int32_t(std::clamp<int64_t>(int64_t(sample) * 16, Limits::min(), Limits::max()));
+}
 
 /// One sound, from a preset's text to its samples. Made and freed off the audio thread; only one thread at a time works on it.
 class Playing {

@@ -117,7 +117,7 @@ jobs:
         id: build
         run: |
           status=0
-          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 DelugeSynthBoardForTests_VST3 trial_host board_engine_test board_page_test engine_time -- -k 0 >build.log 2>&1 || status=$?
+          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 DelugeSynthBoardForTests_VST3 trial_host board_engine_test board_page_test cuts engine_time -- -k 0 >build.log 2>&1 || status=$?
           grep -E 'error|undefined reference|FAILED|multiple definition' build.log | sort | uniq -c | sort -rn | head -150 || true
           tail -5 build.log
           exit "$status"
@@ -172,6 +172,13 @@ jobs:
           for sound in deluge/*.preset; do
             xvfb-run -a tests/board/play_plugin.sh build/linux-board-engine/plugins/deluq/board/trial_host "$plugin" "$plugin" deluge plugin "$(basename "$sound" .preset)"
           done
+          # The same sounds with the renders cut where the board's are
+          mkdir cut
+          for sound in deluge/*.preset; do
+            name=${sound%.preset}
+            PT_BPM=$(cat "$name.bpm" 2>/dev/null || echo 120) build/linux-board-engine/plugins/deluq/board/cuts "$sound" "$name.notes" \
+              "cut/$(basename "$name").raw" >"cut/$(basename "$name").log"
+          done
       - name: Play the others
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.others }}
         run: |
@@ -185,6 +192,11 @@ jobs:
         with:
           name: played-by-plugin
           path: plugin
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: played-by-cuts
+          path: cut
       # On one machine, by one compiler, in turns. A table, and no limit: what else runs on the machine isn't known
       - name: The time it takes, and the older engine's
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -284,3 +296,7 @@ jobs:
           python3 tests/board/same.py renders/played-by-plugin renders/played-by-board-deluge deluge information >deluge.md || status=$?
           tee -a "$GITHUB_STEP_SUMMARY" <deluge.md
           exit "$status"
+      # Not with the plugin: tests/board_engine/cuts.cpp. What is the same here differs above by where the renders are cut, and by nothing else
+      - name: The Deluge's own, cut where the board cuts
+        if: ${{ !cancelled() }}
+        run: python3 tests/board/same.py renders/played-by-cuts renders/played-by-board-deluge deluge information | tee -a "$GITHUB_STEP_SUMMARY"

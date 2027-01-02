@@ -294,15 +294,10 @@ private:
 			std::array<int32_t, BlockResampler::kInternalBlockSize> noReverb{};
 			swap_.hear(piece, std::span(noReverb).first(piece.size()));
 			for (auto& sample : piece) {
-				sample = {loud(sample.l), loud(sample.r)};
+				sample = {board::loud(sample.l), board::loud(sample.r)};
 			}
 			from = to;
 		}
-	}
-	/// As the board writes a track to a file (DeluQ's track_tap.cpp)
-	static int32_t loud(int32_t sample) {
-		using Limits = std::numeric_limits<int32_t>;
-		return int32_t(std::clamp<int64_t>(int64_t(sample) * 16, Limits::min(), Limits::max()));
 	}
 
 	// The channels are one
