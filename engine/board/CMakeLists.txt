@@ -55,13 +55,14 @@ target_include_directories(BoardEngine SYSTEM PUBLIC
 # As DeluQ builds it for the board (deluge/tests/unit/firmware/CMakeLists.txt); sync.cpp would take mocks there too
 target_compile_definitions(BoardEngine PUBLIC IN_UNIT_TESTS=1 USE_TASK_MANAGER)
 set_source_files_properties("${firmware}/model/sync.cpp" PROPERTIES COMPILE_OPTIONS -UIN_UNIT_TESTS)
+if(DELUGE_VST_ENABLE_ASAN)
+    # This one check of a pointer's class names every class there is, those too that aren't in this build
+    set_property(SOURCE ${board_FILES} stand_ins/song.cpp stand_ins/files.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=vptr)
+endif()
 # Signed char, and integers that wrap around, as the board's. No -ffast-math: DeluQ gives it for its board's processor alone, not when it is
 # built for a computer. No multiplying and adding in one step, so that every computer's sums are the same.
 target_compile_options(BoardEngine PUBLIC -fsigned-char -fwrapv PRIVATE -ffp-contract=off -w -ffunction-sections -fdata-sections)
 target_link_libraries(BoardEngine PUBLIC Fm18pEngine argon etl::etl Microsoft.GSL::GSL PRIVATE deluge_sanitizer_options)
-if(DELUGE_VST_ENABLE_ASAN)
-    target_compile_options(BoardEngine PRIVATE -O1) # at -O2 the undefined-behavior checks take the compiler far more than 15 minutes
-endif()
 set_target_properties(BoardEngine PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS ON)
 # What is never reached isn't linked, and so may lack what it would need
 if(APPLE)

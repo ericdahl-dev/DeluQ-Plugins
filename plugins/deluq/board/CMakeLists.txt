@@ -18,6 +18,9 @@ juce_add_plugin(DeluqBoardForTests
     VST3_CATEGORIES "Instrument|Synth"
     PRODUCT_NAME "DeluqBoardForTests"
 )
+if(DELUGE_VST_ENABLE_ASAN) # as in engine/board
+    set_property(SOURCE Board.cpp Playing.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=vptr)
+endif()
 set(board_COMMON "${CMAKE_SOURCE_DIR}/common/block_resampler.cpp" "${CMAKE_SOURCE_DIR}/common/rate_converter.cpp")
 target_sources(DeluqBoardForTests PRIVATE ${DELUQ_PLUGIN_SOURCES} ${DELUQ_SHELL_SOURCES} ${DELUQ_ENGINE_SOURCES} ${board_COMMON})
 target_include_directories(DeluqBoardForTests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq)
