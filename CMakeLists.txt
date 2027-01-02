@@ -287,12 +287,7 @@ set_target_properties(r8brain PROPERTIES
 add_subdirectory(engine)
 add_subdirectory(common)
 add_subdirectory(plugins/deluq)
-# The two plugins this repo began as, which their developer publishes. Their sources are used and tested here all the same.
-option(DELUQ_BUILD_ORIGINALS "Build DelugeSynth and DelugeFX too" OFF)
-if(DELUQ_BUILD_ORIGINALS)
-    add_subdirectory(plugins/deluge_synth)
-    add_subdirectory(plugins/deluge_fx)
-endif()
+add_subdirectory(plugins/deluq_fx)
 
 if(BUILD_TESTING)
     FetchContent_Declare(

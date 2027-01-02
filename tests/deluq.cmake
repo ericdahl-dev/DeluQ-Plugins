@@ -1,6 +1,6 @@
 # What tests DeluQ and only DeluQ: a file of its own, beside the tests that came from deluge-vst in CMakeLists.txt.
 
-# DeluQ's plugin: the same sources with DELUQ_PLUGIN (../plugins/deluq)
+# DeluQ's plugin (../plugins/deluq)
 add_executable(deluq_plugin_tests
     unit/deluq_plugin_test.cpp
     unit/deluq_drum_settings_test.cpp
@@ -10,20 +10,11 @@ add_executable(deluq_plugin_tests
     unit/deluq_review_test.cpp
     unit/deluq_window_test.cpp
     rt_safety/rt_global_new_trap.cpp
-    ../plugins/deluq/DeluqAsked.cpp
-    ../plugins/deluq/DeluqEditor.cpp
-    ../plugins/deluq/DeluqFace.cpp
-    ../plugins/deluq/DeluqHelp.cpp
-    ../plugins/deluq/DeluqKnobs.cpp
-    ../plugins/deluq/DeluqModel.cpp
-    ../plugins/deluq/DeluqPen.cpp
-    ../plugins/deluq/DeluqPlugin.cpp
-    ../plugins/deluq/DeluqPresetList.cpp
-    ../plugins/deluq/DeluqWindow.cpp
-    ../plugins/deluq/DeluqWords.cpp
-    ../plugins/deluge_synth/SynthProcessor.cpp
+    ${DELUQ_PLUGIN_SOURCES}
+    ${DELUQ_SHELL_SOURCES}
+    ${DELUQ_ENGINE_SOURCES}
 )
-target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 DELUQ_VERSION="${PROJECT_VERSION}" JucePlugin_Name="DeluQ"
+target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_VERSION="${PROJECT_VERSION}" JucePlugin_Name="DeluQ"
     DELUGE_VST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 target_include_directories(deluq_plugin_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq)
 target_link_libraries(deluq_plugin_tests PRIVATE DeluqFonts DeluqPresets deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
@@ -64,5 +55,26 @@ if(NOT (DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
 endif()
 add_test(NAME "PluginId: DeluQ keeps its VST3 class ID"
     COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_deluq_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7131"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
+)
+
+# DeluQ FX (../plugins/deluq_fx).
+add_executable(deluq_fx_tests
+    unit/deluq_fx_test.cpp
+    rt_safety/rt_global_new_trap.cpp
+    ../plugins/deluq_fx/DeluqFxParameters.cpp
+    ../plugins/deluq_fx/DeluqFxProcessor.cpp
+    ../plugins/deluq_fx/DeluqFxSound.cpp
+)
+target_compile_definitions(deluq_fx_tests PRIVATE JucePlugin_Name="DeluQ FX")
+target_include_directories(deluq_fx_tests PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugins/deluq_fx)
+target_link_libraries(deluq_fx_tests PRIVATE deluge_vst_common Catch2::Catch2WithMain deluge_build_options)
+get_target_property(_deluq_fx_bundle DeluqFx_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+if(NOT (DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    catch_discover_tests(deluq_fx_tests DISCOVERY_MODE ${_deluge_catch_discovery_mode})
+    add_test(NAME "DeluQ FX reports its version to the host" COMMAND trial_host version "${_deluq_fx_bundle}" "${PROJECT_VERSION}")
+endif()
+add_test(NAME "PluginId: DeluQ FX keeps its VST3 class ID"
+    COMMAND ${CMAKE_COMMAND} "-DBUNDLE=${_deluq_fx_bundle}" "-DEXPECTED_CID=ABCDEF019182FAEB446C7571446C7166"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_plugin_id.cmake"
 )

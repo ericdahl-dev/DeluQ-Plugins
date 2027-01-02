@@ -1,37 +1,46 @@
 #include "DeluqPlugin.h"
-#include "modulation/params/param_set.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
-#include <algorithm>
+#include "DeluqEditor.h"
+#include "DeluqPresetList.h"
 
 namespace deluq {
-namespace {
-constexpr int kFirst = deluge::modulation::params::UNPATCHED_HOSTED_1;
+
+Plugin::Plugin() : knobs(*this, asked), model(*this, knobs, asked) {
+	begin(makeEngine(knobs));
+	model.choosePreset(firstOf(0));
+}
+Plugin::~Plugin() {
+	end();
 }
 
-Plugin::Plugin(deluge::vst::SynthProcessor& plugin) : knobs(plugin, asked), model(plugin, knobs, asked) {
+Read Plugin::play(std::string_view xml, Assets const& assets, std::string_view name, Whose const& whose, bool silent) {
+	return engine().load(xml, assets, name, silent, [&](Loaded const& sound) {
+		loadedSynth_ = sound.synth;
+		knobs.loaded(sound.sound, sound.positions, asked.load(sound), whose);
+	});
 }
 
-void Plugin::loaded(deluge::vst::ParsedPatchState& sound) {
-	auto const& hosted = sound.sound->hosted_;
-	auto* const params = sound.paramManager.getUnpatchedParamSet();
-	Knobs::Positions positions{};
-	for (int i = 0; i < kKnobs; i++) {
-		positions[size_t(i)] = params->getValue(kFirst + i);
+void Plugin::getStateInformation(juce::MemoryBlock& state) {
+	if (model.saveAsItCame(state)) {
+		return;
 	}
-	loadedSynth_ = int(std::ranges::find(hosted::kEngines, hosted.kind(), &hosted::EngineInfo::kind) - std::begin(hosted::kEngines));
-	sound.silent = nextIsSilent;
-	knobs.loaded(sound.patchCableGen, positions, asked.load(hosted, positions), nextWhose);
+	auto const whole = model.whole();
+	engine().save(state, model.windowAttribute());
 }
 
-void Plugin::write(deluge::vst::VstSound& sound, ParamManagerForTimeline& params) const {
-	auto const positions = knobs.positions();
-	auto const whose = knobs.whose();
-	for (int i = 0; i < kKnobs; i++) {
-		params.getUnpatchedParamSet()->params[kFirst + i].setCurrentValueBasicForSetup(positions[size_t(i)]);
+void Plugin::setStateInformation(void const* data, int size) {
+	std::string text;
+	Assets assets;
+	if (engine().open(data, size, text, assets)) {
+		model.hostLoads(text, std::move(assets), juce::MemoryBlock(data, size_t(size)));
 	}
-	if (std::ranges::count(whose, Who::Window) > 0) { // a record this version couldn't read isn't this sound any more
-		sound.hosted_.controlsEdited();
-	}
+}
+
+juce::AudioProcessorEditor* Plugin::createEditor() {
+	return new DeluqEditor(*this);
 }
 
 } // namespace deluq
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+	return new deluq::Plugin();
+}

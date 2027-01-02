@@ -2,25 +2,24 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "common/param_bridge.h"
-#include "common/param_group_panel.h"
-#include "common/ui/arp_pattern_display.h"
-#include "common/ui/deluge_knob.h"
-#include "common/ui/deluge_look_and_feel.h"
-#include "common/ui/deluge_theme.h"
-#include "common/ui/dx7_algo_scope.h"
-#include "common/ui/envelope_graph.h"
-#include "common/ui/filter_curve_display.h"
-#include "common/ui/fx_visualizers.h"
-#include "common/ui/gold_encoder.h"
-#include "common/ui/lfo_graph.h"
-#include "common/ui/mod_source_pill.h"
-#include "common/ui/osc_wave_display.h"
-#include "common/ui/rgb_pad_button.h"
-#include "common/ui/seven_seg_display.h"
+#include "plugins/deluq/deluge_screens/param_group_panel.h"
+#include "plugins/deluq/deluge_screens/ui/arp_pattern_display.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_knob.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_look_and_feel.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/dx7_algo_scope.h"
+#include "plugins/deluq/deluge_screens/ui/envelope_graph.h"
+#include "plugins/deluq/deluge_screens/ui/filter_curve_display.h"
+#include "plugins/deluq/deluge_screens/ui/fx_visualizers.h"
+#include "plugins/deluq/deluge_screens/ui/lfo_graph.h"
+#include "plugins/deluq/deluge_screens/ui/mod_source_pill.h"
+#include "plugins/deluq/deluge_screens/ui/osc_wave_display.h"
+#include "plugins/deluq/deluge_screens/ui/rgb_pad_button.h"
+#include "plugins/deluq/deluge_screens/ui/seven_seg_display.h"
 #include "host_shim/engine_context.h"
 #include "host_shim/model/song/song.h"
 #include "host_shim/vst_sound.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "tests/deluge_synth/SynthProcessor.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -119,20 +118,6 @@ TEST_CASE("UiWidgetsTest: DelugeTheme PatchSource colors and pure-2D widget pixe
 		REQUIRE(countDifferingPixels(imgMod, imgDim) > 100);
 
 		knob.setLookAndFeel(nullptr);
-	}
-
-	// 2. GoldEncoder: 0% vs 100% (gold dial + 4-LED ladder)
-	{
-		SynthProcessor proc;
-		GoldEncoder enc("POST LEVEL");
-		enc.bindParameter(proc.getApvts(), "volume");
-
-		setParamNorm(proc, "volume", 0.0f);
-		const auto img0 = renderToImage(enc);
-
-		setParamNorm(proc, "volume", 1.0f);
-		const auto img100 = renderToImage(enc);
-		REQUIRE(countDifferingPixels(img0, img100) > 60);
 	}
 
 	// 3. RgbPadButton: Off vs Dim vs Lit

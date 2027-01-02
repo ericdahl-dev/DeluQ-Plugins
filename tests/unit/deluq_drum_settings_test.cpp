@@ -27,8 +27,8 @@ std::string recordIn(std::string const& text) {
 	return found[1];
 }
 std::vector<float> playedFrom(std::string const& preset) {
-	SynthProcessor plugin;
-	REQUIRE(plugin.loadDelugeXmlPreset(preset, "MINE") == Error::NONE);
+	Plugin plugin;
+	REQUIRE(plugin.model.load(preset, "MINE") == deluq::Read::Ok);
 	return played(plugin);
 }
 std::vector<float> playedFromPreset(char const* name) {
@@ -63,20 +63,20 @@ TEST_CASE("DeluQ DRUM: a set and a preset keep the slope, the EQ and the width",
 	for (auto const& [what, values] : kHeard) {
 		INFO(what);
 		auto const record = recordOf("03", values);
-		SynthProcessor plugin;
-		REQUIRE(plugin.loadDelugeXmlPreset(presetWith(record), "MINE") == Error::NONE);
-		auto const asSet = saved(plugin), asPreset = plugin.exportDelugeXmlPreset();
+		Plugin plugin;
+		REQUIRE(plugin.model.load(presetWith(record), "MINE") == deluq::Read::Ok);
+		auto const asSet = saved(plugin), asPreset = plugin.engine().preset();
 		CHECK(recordIn(asSet) == record);
 		CHECK(recordIn(asPreset) == record);
 		auto const heard = played(plugin);
 		CHECK((heard != kick)); // which a record that can't be read plays
-		SynthProcessor again;
+		Plugin again;
 		load(again, asSet);
 		CHECK(recordIn(saved(again)) == record);
 		CHECK((played(again) == heard));
 		CHECK((playedFrom(asPreset) == heard));
 		// A turned knob is saved beside the record, which stays
-		SynthProcessor turned, loaded;
+		Plugin turned, loaded;
 		load(turned, asSet);
 		turn(turned, 1, 0.9f);
 		auto const withKnob = saved(turned);
@@ -100,8 +100,8 @@ TEST_CASE("DeluQ DRUM: a record of each version plays, and is saved as the oldes
 	for (auto const& [read, written] : {Version{plain, plain}, Version{recordOf("02", "00"), plain}, Version{recordOf("03", "0000404000"), plain},
 	                                    Version{click, click}, Version{recordOf("03", "5000404000"), click}}) {
 		INFO(read);
-		SynthProcessor plugin;
-		REQUIRE(plugin.loadDelugeXmlPreset(presetWith(read), "MINE") == Error::NONE);
+		Plugin plugin;
+		REQUIRE(plugin.model.load(presetWith(read), "MINE") == deluq::Read::Ok);
 		CHECK(recordIn(saved(plugin)) == written);
 		CHECK((played(plugin) == (written == plain ? snare : clicked)));
 	}
@@ -111,22 +111,22 @@ TEST_CASE("DeluQ DRUM: a record of each version plays, and is saved as the oldes
 TEST_CASE("DeluQ DRUM: a record of a version to come is saved as it came until a knob is turned", "[deluq][drum][saved]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
 	auto const record = recordOf("04", "000040400011");
-	SynthProcessor plugin;
-	REQUIRE(plugin.loadDelugeXmlPreset(presetWith(record), "MINE") == Error::NONE);
-	CHECK(plugin.getLastErrorText().empty());
+	Plugin plugin;
+	REQUIRE(plugin.model.load(presetWith(record), "MINE") == deluq::Read::Ok);
+	CHECK(plugin.engine().lastError().empty());
 	CHECK(recordIn(saved(plugin)) == record);
-	SynthProcessor again;
+	Plugin again;
 	load(again, saved(plugin));
 	CHECK(recordIn(saved(again)) == record);
-	CHECK(again.deluq().model.synth() == 3);
+	CHECK(again.model.synth() == 3);
 	turn(again, 1, 0.9f); // the sound is another from here on, and what couldn't be read is lost
 	CHECK(recordIn(saved(again)) != record);
 }
 
 TEST_CASE("DeluQ DRUM: no memory is taken or given back while all four sound", "[deluq][drum][audio]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
-	REQUIRE(plugin.loadDelugeXmlPreset(presetWith(recordOf("03", "507f2d7f7f")), "MINE") == Error::NONE);
+	Plugin plugin;
+	REQUIRE(plugin.model.load(presetWith(recordOf("03", "507f2d7f7f")), "MINE") == deluq::Read::Ok);
 	plugin.prepareToPlay(44100.0, 512);
 	juce::AudioBuffer<float> audio(2, 512);
 	juce::MidiBuffer midi;

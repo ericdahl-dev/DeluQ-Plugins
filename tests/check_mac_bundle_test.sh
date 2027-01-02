@@ -14,7 +14,8 @@ from zipfile import ZipFile, ZipInfo
 licenses = """LICENSE NOTICE.md M24-MIT.txt M24-stmlib.txt RXL-LICENSE.txt RXL-NOTICE.md
               303-LICENSE.txt FM1-8P-LICENSE.txt OFL-Barlow.txt OFL-ChakraPetch.txt OFL-Jost.txt OFL-Saira.txt"""
 resources = "DeluQ.vst3/Contents/Resources/"
-for case in ("good", "absolute", "parent", "link", "licenses", "several"):
+effect = "DeluQ FX.vst3/Contents/Resources/Licenses/"
+for case in ("good", "absolute", "parent", "link", "licenses", "effect", "several"):
     with ZipFile(Path(sys.argv[1]) / (case + ".zip"), "w") as z:
         z.writestr("Presets/A..B.XML", "preset")
         for name in licenses.split():
@@ -23,6 +24,9 @@ for case in ("good", "absolute", "parent", "link", "licenses", "several"):
                 continue
             empty = case == "licenses" and name == "M24-stmlib.txt"
             z.writestr(resources + "Licenses/" + name, "" if empty else "text")
+        for name in "LICENSE NOTICE.md HAZE-MIT.txt HAZE-stmlib.txt".split():
+            if case != "effect" or name != "HAZE-MIT.txt":
+                z.writestr(effect + name, "text")
         if case in ("absolute", "several"):
             z.writestr("/absolute", "bad")
         if case in ("parent", "several"):
@@ -52,4 +56,5 @@ expect absolute 1 /absolute
 expect parent 1 Presets/../outside
 expect link 1 'Symlink' Resources/link
 expect licenses 1 RXL-NOTICE.md M24-stmlib.txt
+expect effect 1 'DeluQ FX.vst3/Contents/Resources/Licenses/HAZE-MIT.txt'
 expect several 1 /absolute Presets/../outside Resources/link RXL-NOTICE.md
