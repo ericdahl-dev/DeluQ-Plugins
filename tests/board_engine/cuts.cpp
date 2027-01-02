@@ -82,6 +82,6 @@ int main(int count, char** arguments) {
 	}
 	auto const out = play(text, events, beats, perTick, draws, size_t(5.1 * 44100));
 	std::ofstream(arguments[3], std::ios::binary).write(reinterpret_cast<char const*>(out.data()), std::streamsize(out.size() * sizeof(StereoSample)));
-	std::printf("latency 0 samples, %d random numbers drawn first\n", draws);
+	std::puts(("latency 0 samples, " + std::to_string(draws) + " random numbers drawn first").c_str());
 	return out.empty() ? 1 : 0;
 }
