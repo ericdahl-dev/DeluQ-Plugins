@@ -1,14 +1,6 @@
-# DeluQ: the plugin with DeluQ's own six synths. Its sound is made by the sources of the plugin this repo began as (../deluge_synth), built
-# with DELUQ_PLUGIN: only presets of the six are taken, and the window is DeluQ's. Its name, codes and bundle ID are its own, so it
-# stands beside that plugin on a computer that has both.
-file(GLOB deluq_PRESETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/presets/*.XML")
-juce_add_binary_data(DeluqPresets NAMESPACE deluq_presets HEADER_NAME DeluqPresets.h SOURCES ${deluq_PRESETS})
-set_target_properties(DeluqPresets PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-# The window's fonts, under the SIL Open Font License (fonts/OFL-*.txt)
-file(GLOB deluq_FONTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/fonts/*.ttf")
-juce_add_binary_data(DeluqFonts NAMESPACE deluq_fonts HEADER_NAME DeluqFonts.h SOURCES ${deluq_FONTS})
-set_target_properties(DeluqFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# DeluQ: the plugin with DeluQ's own six synths, whose sound the engine behind DeluqEngine.h makes. Its name, codes and bundle ID are its
+# own, so it stands beside deluge-vst's plugins, which it began as, on a computer that has both.
+include(data.cmake)
 
 juce_add_plugin(DeluQ
     VERSION ${PROJECT_VERSION}
@@ -28,25 +20,12 @@ juce_add_plugin(DeluQ
     PRODUCT_NAME "DeluQ"
 )
 
-target_sources(DeluQ PRIVATE
-    DeluqAsked.cpp
-    DeluqEditor.cpp
-    DeluqFace.cpp
-    DeluqHelp.cpp
-    DeluqKnobs.cpp
-    DeluqModel.cpp
-    DeluqPen.cpp
-    DeluqPlugin.cpp
-    DeluqPresetList.cpp
-    DeluqWindow.cpp
-    DeluqWords.cpp
-    ../deluge_synth/SynthProcessor.cpp
-)
+include(sources.cmake)
+target_sources(DeluQ PRIVATE ${DELUQ_PLUGIN_SOURCES} ${DELUQ_SHELL_SOURCES} ${DELUQ_ENGINE_SOURCES})
 
 target_include_directories(DeluQ PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_compile_definitions(DeluQ PUBLIC
-    DELUQ_PLUGIN=1
     DELUQ_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

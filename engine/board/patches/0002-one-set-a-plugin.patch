@@ -1,0 +1,802 @@
+What the firmware keeps in global variables, as there is one Deluge, is one set for each sound that plays (stand_ins/per_plugin.h).
+
+Most are scratch buffers that one sound fills and uses up before the next. Each becomes a tag with its type and first value, and where
+it was a global its name becomes the way to this thread's. The counters of hosted_slot.h, for a log, stay common and become atomic; its
+mark that this is the audio routine becomes a thread's own. No value, order or sum changes, and so no sound.
+
+diff --git a/deluge/hosted/hosted_slot.h b/deluge/hosted/hosted_slot.h
+index 1cc9efaf..2d1447ed 100644
+--- a/deluge/hosted/hosted_slot.h
++++ b/deluge/hosted/hosted_slot.h
+@@ -4,4 +4,5 @@
+ #pragma once
+ 
++#include <atomic>
+ #include "control_curves.h"
+ #include "hosted_engine.h"
+@@ -102,5 +103,5 @@ public:
+ 
+ private:
+-	static inline int32_t depth_ = 0;
++	static inline thread_local int32_t depth_ = 0;
+ };
+ 
+@@ -323,5 +324,5 @@ private:
+ 	}
+ 
+-	static inline uint32_t made_ = 0;
++	static inline std::atomic<uint32_t> made_{0};
+ 	uint32_t serial_ = ++made_;
+ 	Engine* engine_ = nullptr;
+@@ -337,7 +338,7 @@ private:
+ 	volatile bool rendering_ = false;
+ 	static inline Lack lack_ = Lack::NOTHING; ///< NoMemoryForTest
+-	static inline uint32_t refused_ = 0;
+-	static inline uint32_t unread_ = 0;
+-	static inline uint32_t timesOutOfMemory_ = 0;
++	static inline std::atomic<uint32_t> refused_{0};
++	static inline std::atomic<uint32_t> unread_{0};
++	static inline std::atomic<uint32_t> timesOutOfMemory_{0};
+ 
+ 	/// Loads the record into the engine, or keeps the text if the engine refuses it. Takes over `owned` if given.
+diff --git a/deluge/src/deluge/dsp/compressor/rms_feedback.cpp b/deluge/src/deluge/dsp/compressor/rms_feedback.cpp
+index 8262c893..77845233 100644
+--- a/deluge/src/deluge/dsp/compressor/rms_feedback.cpp
++++ b/deluge/src/deluge/dsp/compressor/rms_feedback.cpp
+@@ -17,6 +17,9 @@
+ 
+ #include "dsp/compressor/rms_feedback.h"
++#include "per_plugin.h"
+ #include "util/fixedpoint.h"
+-std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> dryBuffer;
++using DryBufferArray = std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES>;
++PER_PLUGIN(DryBuffer, DryBufferArray);
++#define dryBuffer (per_plugin::own<DryBuffer>())
+ 
+ RMSFeedbackCompressor::RMSFeedbackCompressor() {
+diff --git a/deluge/src/deluge/dsp/delay/delay.cpp b/deluge/src/deluge/dsp/delay/delay.cpp
+index d87fb85e..54727fba 100644
+--- a/deluge/src/deluge/dsp/delay/delay.cpp
++++ b/deluge/src/deluge/dsp/delay/delay.cpp
+@@ -32,5 +32,5 @@
+ constexpr uint32_t kNothingToRepeat = 1 << 12;
+ 
+-extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
++#include "per_plugin_spare_buffer.h"
+ 
+ void Delay::informWhetherActive(bool newActive, int32_t userDelayRate) {
+diff --git a/deluge/src/deluge/dsp/filter/filter.cpp b/deluge/src/deluge/dsp/filter/filter.cpp
+index 2d6b4a13..69d95540 100644
+--- a/deluge/src/deluge/dsp/filter/filter.cpp
++++ b/deluge/src/deluge/dsp/filter/filter.cpp
+@@ -18,4 +18,4 @@
+ #include "util/fixedpoint.h"
+ namespace deluge::dsp::filter {
+-q31_t blendBuffer[SSI_TX_BUFFER_NUM_SAMPLES * 2] = {0};
++// DeluQ plugin: blendBuffer is in filter.h
+ }
+diff --git a/deluge/src/deluge/dsp/filter/filter.h b/deluge/src/deluge/dsp/filter/filter.h
+index 5f99361a..9ceba214 100644
+--- a/deluge/src/deluge/dsp/filter/filter.h
++++ b/deluge/src/deluge/dsp/filter/filter.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "model/mod_controllable/filters/filter_config.h"
+ #include "util/fixedpoint.h"
+@@ -26,5 +27,6 @@ namespace deluge::dsp::filter {
+ constexpr int32_t ONE_Q16 = 134217728;
+ 
+-extern q31_t blendBuffer[SSI_TX_BUFFER_NUM_SAMPLES * 2];
++PER_PLUGIN(BlendBuffer, q31_t[SSI_TX_BUFFER_NUM_SAMPLES * 2]);
++#define blendBuffer (per_plugin::own<BlendBuffer>())
+ /**
+  *  Interface for filters in the sound engine
+diff --git a/deluge/src/deluge/dsp/filter/filter_set.cpp b/deluge/src/deluge/dsp/filter/filter_set.cpp
+index e05d7cf6..8a4e3f35 100644
+--- a/deluge/src/deluge/dsp/filter/filter_set.cpp
++++ b/deluge/src/deluge/dsp/filter/filter_set.cpp
+@@ -17,4 +17,5 @@
+ 
+ #include "dsp/filter/filter_set.h"
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "model/global_effectable/output_stage_gain.h"
+@@ -26,5 +27,6 @@
+ namespace deluge::dsp::filter {
+ 
+-q31_t tempRenderBuffer[SSI_TX_BUFFER_NUM_SAMPLES * 2]; // * 2 to accomodate stereo samples
++PER_PLUGIN(TempRenderBuffer, q31_t[SSI_TX_BUFFER_NUM_SAMPLES * 2]);
++#define tempRenderBuffer (per_plugin::own<TempRenderBuffer>()) // * 2 to accomodate stereo samples
+ 
+ [[gnu::hot]] void FilterSet::renderHPFLong(q31_t* startSample, q31_t* endSample, int32_t sampleIncrement) {
+diff --git a/deluge/src/deluge/dsp/oscillators/oscillator.cpp b/deluge/src/deluge/dsp/oscillators/oscillator.cpp
+index 08229df4..da22b79f 100644
+--- a/deluge/src/deluge/dsp/oscillators/oscillator.cpp
++++ b/deluge/src/deluge/dsp/oscillators/oscillator.cpp
+@@ -16,4 +16,5 @@
+  */
+ #include "oscillator.h"
++#include "per_plugin.h"
+ #include "basic_waves.h"
+ #include "dsp/core/buffer_view.h"
+@@ -24,6 +25,6 @@
+ 
+ namespace deluge::dsp {
+-PLACE_INTERNAL_FRUNK int32_t oscSyncRenderingBuffer[SSI_TX_BUFFER_NUM_SAMPLES + 4]
+-    __attribute__((aligned(CACHE_LINE_SIZE)));
++PER_PLUGIN(OscSyncRenderingBuffer, int32_t[SSI_TX_BUFFER_NUM_SAMPLES + 4]);
++#define oscSyncRenderingBuffer (per_plugin::own<OscSyncRenderingBuffer>())
+ __attribute__((optimize("unroll-loops"))) void
+ Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int32_t* bufferEnd, int32_t numSamples,
+diff --git a/deluge/src/deluge/model/fx/stutterer.cpp b/deluge/src/deluge/model/fx/stutterer.cpp
+index 7695f0fa..3e4526f3 100644
+--- a/deluge/src/deluge/model/fx/stutterer.cpp
++++ b/deluge/src/deluge/model/fx/stutterer.cpp
+@@ -23,5 +23,4 @@
+ namespace params = deluge::modulation::params;
+ 
+-Stutterer stutterer{};
+ 
+ void Stutterer::initParams(ParamManager* paramManager) {
+diff --git a/deluge/src/deluge/model/fx/stutterer.h b/deluge/src/deluge/model/fx/stutterer.h
+index 1ac6a398..2409c999 100644
+--- a/deluge/src/deluge/model/fx/stutterer.h
++++ b/deluge/src/deluge/model/fx/stutterer.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "dsp/delay/delay_buffer.h"
+ #include <cstdint>
+@@ -75,3 +76,4 @@ private:
+ 
+ // There's only one stutter effect active at a time, so we have a global stutterer to save memory.
+-extern Stutterer stutterer;
++PER_PLUGIN(TheStutterer, Stutterer);
++#define stutterer (per_plugin::own<TheStutterer>())
+diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+index 0b7caaba..0fb5cbb0 100644
+--- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
++++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+@@ -58,5 +58,5 @@
+ namespace params = deluge::modulation::params;
+ 
+-extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
++#include "per_plugin_spare_buffer.h"
+ 
+ ModControllableAudio::ModControllableAudio() {
+diff --git a/deluge/src/deluge/model/note/note_lock_playback.cpp b/deluge/src/deluge/model/note/note_lock_playback.cpp
+index 25ca9fa6..19fa23e7 100644
+--- a/deluge/src/deluge/model/note/note_lock_playback.cpp
++++ b/deluge/src/deluge/model/note/note_lock_playback.cpp
+@@ -20,6 +20,4 @@
+ namespace deluge::note_locks {
+ 
+-LiveEdits liveEdits;
+-Pending pending;
+ 
+ void LiveEdits::arm(int32_t slot, const void* song, const void* clip, int32_t noteRowId, uint32_t pos, uint32_t length,
+@@ -94,8 +92,9 @@ LockSet mergedLocks(const Pool& pool, uint16_t lockSet, const LiveEdit* live) {
+ 
+ LockSet currentLocks(const Pool& pool, NoteRef note) {
++	const Pending& pending = per_plugin::own<ThePending>();
+ 	if (note == pending.ref) {
+ 		return pending.locks != nullptr ? *pending.locks : LockSet{};
+ 	}
+-	return mergedLocks(pool, note.lockSet, liveEdits.findByTag(note.liveTag));
++	return mergedLocks(pool, note.lockSet, per_plugin::own<TheLiveEdits>().findByTag(note.liveTag));
+ }
+ 
+@@ -105,6 +104,6 @@ void PendingScope::open(const Pool& pool, uint16_t lockSet, const LiveEdit* live
+ 
+ void PendingScope::openWith(const LockSet& locks, NoteRef note) {
+-	Opened& opened = opened_.emplace(pending, locks);
+-	pending = {opened.locks.empty() ? nullptr : &opened.locks, note};
++	Opened& opened = opened_.emplace(per_plugin::own<ThePending>(), locks);
++	per_plugin::own<ThePending>() = {opened.locks.empty() ? nullptr : &opened.locks, note};
+ }
+ 
+diff --git a/deluge/src/deluge/model/note/note_lock_playback.h b/deluge/src/deluge/model/note/note_lock_playback.h
+index 9d71f68b..9a051f6a 100644
+--- a/deluge/src/deluge/model/note/note_lock_playback.h
++++ b/deluge/src/deluge/model/note/note_lock_playback.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "model/note/note_locks.h"
+ #include <array>
+@@ -107,5 +108,5 @@ private:
+ };
+ 
+-extern LiveEdits liveEdits;
++PER_PLUGIN(TheLiveEdits, LiveEdits);
+ 
+ /// The locks of the note currently being sent to an instrument. The sequencer sets this (through PendingScope) around
+@@ -118,5 +119,5 @@ struct Pending {
+ 	NoteRef ref;                   // Where they came from, for the arpeggiators to remember (ArpNote::locks)
+ };
+-extern Pending pending;
++PER_PLUGIN(ThePending, Pending);
+ 
+ /// The locks a note plays with right now: what's pending if it is the pending note, else its committed set with its
+@@ -130,5 +131,5 @@ public:
+ 	/// nullptr. Does nothing if this is what's pending already - in particular in the usual case of no locks at all.
+ 	PendingScope(const Pool& pool, uint16_t lockSet, const LiveEdit* live) {
+-		if (live != nullptr || NoteRef{lockSet, 0} != pending.ref) [[unlikely]] {
++		if (live != nullptr || NoteRef{lockSet, 0} != per_plugin::own<ThePending>().ref) [[unlikely]] {
+ 			open(pool, lockSet, live);
+ 		}
+@@ -139,6 +140,6 @@ public:
+ 	/// note the arp picks.
+ 	PendingScope(const Pool& pool, NoteRef note) {
+-		if (note != pending.ref) [[unlikely]] {
+-			open(pool, note.lockSet, liveEdits.findByTag(note.liveTag));
++		if (note != per_plugin::own<ThePending>().ref) [[unlikely]] {
++			open(pool, note.lockSet, per_plugin::own<TheLiveEdits>().findByTag(note.liveTag));
+ 		}
+ 	}
+@@ -148,5 +149,5 @@ public:
+ 	~PendingScope() {
+ 		if (opened_) [[unlikely]] {
+-			pending = opened_->outer;
++			per_plugin::own<ThePending>() = opened_->outer;
+ 		}
+ 	}
+diff --git a/deluge/src/deluge/model/voice/physical_memory.cpp b/deluge/src/deluge/model/voice/physical_memory.cpp
+index 40ba2e55..a1d5a384 100644
+--- a/deluge/src/deluge/model/voice/physical_memory.cpp
++++ b/deluge/src/deluge/model/voice/physical_memory.cpp
+@@ -75,5 +75,6 @@ bool PhysicalVoiceMemory::acquirePart() {
+ 	// A spare's own storage held its free-list link: the part's constructed fresh over it
+ 	parts_ = std::construct_at(reinterpret_cast<Part*>(alignUp(allocation, alignof(Part))));
+-	static uint32_t seed = 0;
++	PER_PLUGIN(Seed, uint32_t);
++	uint32_t& seed = per_plugin::own<Seed>();
+ 	parts_->sources = {SourceState::starting(seed, 0), SourceState::starting(seed + 8, 1)};
+ 	seed += 16;
+diff --git a/deluge/src/deluge/model/voice/voice.cpp b/deluge/src/deluge/model/voice/voice.cpp
+index f339f2c3..b966c510 100644
+--- a/deluge/src/deluge/model/voice/voice.cpp
++++ b/deluge/src/deluge/model/voice/voice.cpp
+@@ -70,6 +70,5 @@ using namespace deluge;
+ namespace params = deluge::modulation::params;
+ 
+-PLACE_INTERNAL_FRUNK int32_t spareRenderingBuffer[4][SSI_TX_BUFFER_NUM_SAMPLES]
+-    __attribute__((aligned(CACHE_LINE_SIZE)));
++#include "per_plugin_spare_buffer.h"
+ 
+ namespace {
+@@ -175,5 +174,5 @@ void Voice::unassignStuff(bool deletingSong) {
+ }
+ 
+-uint32_t lastSoundOrder = 0;
++PER_PLUGIN(LastSoundOrder, uint32_t);
+ 
+ // Returns false if fail and we need to unassign again
+@@ -188,5 +187,5 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
+ 	inputCharacteristics[util::to_underlying(MIDICharacteristic::CHANNEL)] = newFromMIDIChannel;
+ 	noteCodeAfterArpeggiation = newNoteCodeAfterArpeggiation;
+-	orderSounded = lastSoundOrder++;
++	orderSounded = per_plugin::own<LastSoundOrder>()++;
+ 	overrideAmplitudeEnvelopeReleaseRate = 0;
+ 
+@@ -889,5 +888,6 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
+ bool Voice::lpfIsOpen() const {
+ 	constexpr int32_t kMaxResonance = 268435456; // Its knob at 25 of 50
+-	static int32_t openFrequency = 0;            // What the frequency knob's top comes to, worked out once
++	PER_PLUGIN(OpenFrequency, int32_t, 0);
++	int32_t& openFrequency = per_plugin::own<OpenFrequency>(); // What the frequency knob's top comes to, worked out once
+ 	if (openFrequency == 0) [[unlikely]] {
+ 		openFrequency =
+@@ -901,5 +901,6 @@ bool Voice::lpfIsOpen() const {
+ 
+ bool Voice::hpfIsOpen() const {
+-	static int32_t openFrequency = -1; // What the frequency knob's bottom comes to, worked out once
++	PER_PLUGIN(OpenFrequency, int32_t, -1);
++	int32_t& openFrequency = per_plugin::own<OpenFrequency>(); // What the frequency knob's bottom comes to, worked out once
+ 	if (openFrequency < 0) [[unlikely]] {
+ 		openFrequency = getFinalParameterValueExp(
+@@ -920,5 +921,5 @@ bool Voice::hpfIsOpen() const {
+ 	if (justCreated == false) {
+ 		justCreated = true;
+-		if (!soundsAtOnce) { // DeluQ patch 0018
++		if (!per_plugin::own<SoundsAtOnce>()) { // DeluQ patch 0018
+ 			sourcesMissed = sourcesChanged;
+ 			return true;
+@@ -2776,5 +2777,6 @@ dontUseCache: {}
+ 		}
+ 		else if (sound.sources[s].oscType == OscType::DX7) {
+-			static int32_t uniBuf[DX_MAX_N] __attribute__((aligned(CACHE_LINE_SIZE)));
++			PER_PLUGIN(UniBuf, int32_t[DX_MAX_N]);
++			auto& uniBuf = per_plugin::own<UniBuf>();
+ 			memset(uniBuf, 0, sizeof uniBuf);
+ 
+diff --git a/deluge/src/deluge/model/voice/voice.h b/deluge/src/deluge/model/voice/voice.h
+index f4392be0..e3d0a42c 100644
+--- a/deluge/src/deluge/model/voice/voice.h
++++ b/deluge/src/deluge/model/voice/voice.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "dsp/filter/filter_set.h"
+@@ -106,5 +107,5 @@ public:
+ 	/// DeluQ patch 0018: whether a voice sounds from the render its note starts in, not from the next one, for a host
+ 	/// that can afford it. False is upstream's behavior. May be changed at any time: it applies to voices started after.
+-	static inline bool soundsAtOnce{false};
++	PER_PLUGIN(SoundsAtOnce, bool, false);
+ 
+ 	/// Parameter locks of the note this voice is playing. Read by `patcher`.
+diff --git a/deluge/src/deluge/model/voice/voice_note_locks.cpp b/deluge/src/deluge/model/voice/voice_note_locks.cpp
+index af4f0cec..4b467b82 100644
+--- a/deluge/src/deluge/model/voice/voice_note_locks.cpp
++++ b/deluge/src/deluge/model/voice/voice_note_locks.cpp
+@@ -49,5 +49,5 @@ bool VoiceNoteLocks::takePending() {
+ 	// Empty outside the sequencer's note-ons - and for a legato / mono retrigger by an unlocked note, which must drop
+ 	// the previous note's locks
+-	const note_locks::Pending& pending = note_locks::pending;
++	const note_locks::Pending& pending = per_plugin::own<note_locks::ThePending>();
+ 	liveEditTag = pending.ref.liveTag;
+ 	if (pending.locks == nullptr && empty()) [[likely]] {
+@@ -59,5 +59,5 @@ bool VoiceNoteLocks::takePending() {
+ 
+ bool VoiceNoteLocks::pendingTurnsOnASource(Sound& sound) {
+-	const note_locks::LockSet* locks = note_locks::pending.locks;
++	const note_locks::LockSet* locks = per_plugin::own<note_locks::ThePending>().locks;
+ 	if (locks == nullptr) [[likely]] {
+ 		return false;
+diff --git a/deluge/src/deluge/model/voice/voice_physical.cpp b/deluge/src/deluge/model/voice/voice_physical.cpp
+index 37e6bcd6..a4dcce1c 100644
+--- a/deluge/src/deluge/model/voice/voice_physical.cpp
++++ b/deluge/src/deluge/model/voice/voice_physical.cpp
+@@ -58,5 +58,5 @@
+ #include <cstring>
+ 
+-extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
++#include "per_plugin_spare_buffer.h"
+ 
+ namespace params = deluge::modulation::params;
+@@ -69,5 +69,6 @@ using namespace physical_source_setup;
+ 
+ /// One part's working memory, shared by every part of every voice: they render one after another
+-Scratch scratch;
++PER_PLUGIN(ScratchMemory, Scratch);
++#define scratch (per_plugin::own<ScratchMemory>())
+ 
+ } // namespace physical_internal
+diff --git a/deluge/src/deluge/model/voice/voice_sample.cpp b/deluge/src/deluge/model/voice/voice_sample.cpp
+index fb387a9a..c1ea2467 100644
+--- a/deluge/src/deluge/model/voice/voice_sample.cpp
++++ b/deluge/src/deluge/model/voice/voice_sample.cpp
+@@ -35,5 +35,5 @@
+ extern "C" {}
+ 
+-extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
++#include "per_plugin_spare_buffer.h"
+ 
+ void VoiceSample::beenUnassigned(bool wontBeUsedAgain) {
+diff --git a/deluge/src/deluge/model/voice/voice_virtual_analog.cpp b/deluge/src/deluge/model/voice/voice_virtual_analog.cpp
+index 1db55095..cab03c49 100644
+--- a/deluge/src/deluge/model/voice/voice_virtual_analog.cpp
++++ b/deluge/src/deluge/model/voice/voice_virtual_analog.cpp
+@@ -60,5 +60,5 @@
+ #include "processing/sound/sound.h"
+ 
+-extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
++#include "per_plugin_spare_buffer.h"
+ 
+ namespace params = deluge::modulation::params;
+@@ -117,5 +117,6 @@ static_assert(kNumSources == 2 && kNumModulators == 2);
+ 
+ /// One part's working memory, shared by every part of every voice: they render one after another
+-Scratch scratch;
++PER_PLUGIN(ScratchMemory, Scratch);
++#define scratch (per_plugin::own<ScratchMemory>())
+ 
+ } // namespace virtual_analog_internal
+diff --git a/deluge/src/deluge/modulation/arpeggiator.cpp b/deluge/src/deluge/modulation/arpeggiator.cpp
+index d5cbba64..998cd8ce 100644
+--- a/deluge/src/deluge/modulation/arpeggiator.cpp
++++ b/deluge/src/deluge/modulation/arpeggiator.cpp
+@@ -172,5 +172,5 @@ void ArpeggiatorForDrum::noteOn(ArpeggiatorSettings* settings, int32_t noteCode,
+ 	active_note.baseVelocity = originalVelocity;
+ 	active_note.velocity = originalVelocity; // Means note is on.
+-	active_note.locks = deluge::note_locks::pending.ref;
++	active_note.locks = per_plugin::own<deluge::note_locks::ThePending>().ref;
+ 
+ 	// MIDIInstrument might set this later, but it needs to be MIDI_CHANNEL_NONE until then so it doesn't get included
+@@ -291,5 +291,5 @@ void Arpeggiator::noteOn(ArpeggiatorSettings* settings, int32_t noteCode, int32_
+ 		if ((settings != nullptr) && settings->mode != ArpMode::OFF) {
+ 			// Except take the latest note-on's parameter locks, as the arp-off path below does
+-			arp_note->locks = deluge::note_locks::pending.ref;
++			arp_note->locks = per_plugin::own<deluge::note_locks::ThePending>().ref;
+ 			// DeluQ patch 0168: and from here on the key is the arp's alone. What it had sounding before the arp was
+ 			// switched on may be long over, and that of one-shot samples is to ring on
+@@ -355,5 +355,5 @@ void Arpeggiator::noteOn(ArpeggiatorSettings* settings, int32_t noteCode, int32_
+ 	arp_note->inputCharacteristics[util::to_underlying(MIDICharacteristic::CHANNEL)] = fromMIDIChannel;
+ 	arp_note->sampleSyncLength = instruction->sampleSyncLengthOn;
+-	arp_note->locks = deluge::note_locks::pending.ref;
++	arp_note->locks = per_plugin::own<deluge::note_locks::ThePending>().ref;
+ 
+ 	// If we're an arpeggiator...
+diff --git a/deluge/src/deluge/modulation/automation/auto_param_data.h b/deluge/src/deluge/modulation/automation/auto_param_data.h
+index e7346af2..689bbc09 100644
+--- a/deluge/src/deluge/modulation/automation/auto_param_data.h
++++ b/deluge/src/deluge/modulation/automation/auto_param_data.h
+@@ -17,4 +17,5 @@
+ 
+ #pragma once
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "modulation/params/param_node_vector.h"
+@@ -47,18 +48,18 @@ public:
+ 	// slot is the parameter's resolved render value, or null for collections without one.
+ 	ParameterPlaybackScope(const AutoParamData& param, int32_t* slot)
+-	    : previousParam_(owned_param), previousSlot_(owned_slot) {
+-		owned_param = &param;
+-		owned_slot = slot;
++	    : previousParam_(per_plugin::own<OwnedParam>()), previousSlot_(per_plugin::own<OwnedSlot>()) {
++		per_plugin::own<OwnedParam>() = &param;
++		per_plugin::own<OwnedSlot>() = slot;
+ 	}
+ 	~ParameterPlaybackScope() {
+-		owned_param = previousParam_;
+-		owned_slot = previousSlot_;
++		per_plugin::own<OwnedParam>() = previousParam_;
++		per_plugin::own<OwnedSlot>() = previousSlot_;
+ 	}
+ 	ParameterPlaybackScope(const ParameterPlaybackScope&) = delete;
+ 	ParameterPlaybackScope& operator=(const ParameterPlaybackScope&) = delete;
+-	[[gnu::always_inline]] static bool owns(const AutoParamData* param) { return param == owned_param; }
++	[[gnu::always_inline]] static bool owns(const AutoParamData* param) { return param == per_plugin::own<OwnedParam>(); }
+ 	// Only for the owned parameter: its new value for rendering.
+ 	[[gnu::always_inline]] static void write(int32_t value) {
+-		if (owned_slot != nullptr) {
++		if (int32_t* const owned_slot = per_plugin::own<OwnedSlot>(); owned_slot != nullptr) {
+ 			*owned_slot = value;
+ 		}
+@@ -66,6 +67,6 @@ public:
+ 
+ private:
+-	inline static const AutoParamData* owned_param = nullptr;
+-	inline static int32_t* owned_slot = nullptr;
++	PER_PLUGIN(OwnedParam, const AutoParamData*);
++	PER_PLUGIN(OwnedSlot, int32_t*);
+ 	const AutoParamData* previousParam_;
+ 	int32_t* previousSlot_;
+diff --git a/deluge/src/deluge/modulation/midi/midi_param_collection.cpp b/deluge/src/deluge/modulation/midi/midi_param_collection.cpp
+index cc91eab4..2971ebc1 100644
+--- a/deluge/src/deluge/modulation/midi/midi_param_collection.cpp
++++ b/deluge/src/deluge/modulation/midi/midi_param_collection.cpp
+@@ -326,5 +326,5 @@ void MIDIParamCollection::notifyParamValueModified(ModelStackWithAutoParam const
+ 	bool clip_active =
+ 	    !modelStack->timelineCounterIsSet() || static_cast<Clip*>(modelStack->getTimelineCounter())->isActiveOnOutput();
+-	if ((clip_active || !InactiveClipsSilent::silent)
++	if ((clip_active || !per_plugin::own<InactiveClipsSilent::Silent>())
+ 	    && deluge::modulation::params::AutomationTransition{.before = automatedBefore, .after = automatedNow}.sendMidi(
+ 	        modelStack->song->isOutputActiveInArrangement(static_cast<MIDIInstrument*>(modelStack->modControllable)),
+diff --git a/deluge/src/deluge/modulation/midi/midi_param_collection.h b/deluge/src/deluge/modulation/midi/midi_param_collection.h
+index 80ad87df..df729ca6 100644
+--- a/deluge/src/deluge/modulation/midi/midi_param_collection.h
++++ b/deluge/src/deluge/modulation/midi/midi_param_collection.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "io/midi/midi_engine.h"
+@@ -53,6 +54,6 @@ public:
+ 	class InactiveClipsSilent {
+ 	public:
+-		explicit InactiveClipsSilent(bool silence) : previous_(silent) { silent = previous_ || silence; }
+-		~InactiveClipsSilent() { silent = previous_; }
++		explicit InactiveClipsSilent(bool silence) : previous_(per_plugin::own<Silent>()) { per_plugin::own<Silent>() = previous_ || silence; }
++		~InactiveClipsSilent() { per_plugin::own<Silent>() = previous_; }
+ 		InactiveClipsSilent(const InactiveClipsSilent&) = delete;
+ 		InactiveClipsSilent& operator=(const InactiveClipsSilent&) = delete;
+@@ -60,5 +61,5 @@ public:
+ 	private:
+ 		friend class MIDIParamCollection;
+-		inline static bool silent = false;
++		PER_PLUGIN(Silent, bool);
+ 		bool previous_;
+ 	};
+diff --git a/deluge/src/deluge/modulation/params/param.cpp b/deluge/src/deluge/modulation/params/param.cpp
+index ec620884..1ff771f1 100644
+--- a/deluge/src/deluge/modulation/params/param.cpp
++++ b/deluge/src/deluge/modulation/params/param.cpp
+@@ -17,4 +17,5 @@
+ 
+ #include "modulation/params/param.h"
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "gui/l10n/l10n.h"
+@@ -212,6 +213,7 @@ char const* envelopeParamNameForMode(ParamType p, ModControllableAudio* modContr
+ 
+ 	// Formatted names like "Env1 hold" share one buffer: callers copy the name straight away
+-	static char formatted[24];
++	PER_PLUGIN(Formatted, char[24]);
+ 	auto format = [e](l10n::String withAsterisk) {
++		auto& formatted = per_plugin::own<Formatted>();
+ 		strncpy(formatted, l10n::get(withAsterisk), sizeof(formatted) - 1);
+ 		formatted[sizeof(formatted) - 1] = 0;
+diff --git a/deluge/src/deluge/modulation/params/param_value.h b/deluge/src/deluge/modulation/params/param_value.h
+index 47086b60..9c9b40cc 100644
+--- a/deluge/src/deluge/modulation/params/param_value.h
++++ b/deluge/src/deluge/modulation/params/param_value.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "util/fixedpoint.h"
+ #include <algorithm>
+@@ -28,9 +29,11 @@
+ // Code which writes baseline storage directly must call parameterBaselinesChanged().
+ // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+-inline uint32_t parameter_baseline_epoch = 1;
++PER_PLUGIN(ParameterBaselineEpoch, uint32_t, 1);
++#define parameter_baseline_epoch (per_plugin::own<ParameterBaselineEpoch>())
+ // Advanced whenever any parameter value may have changed other than by the playback
+ // loop which advances it. Collections refresh their resolved render values when it moves.
+ // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+-inline uint32_t parameter_value_epoch = 1;
++PER_PLUGIN(ParameterValueEpoch, uint32_t, 1);
++#define parameter_value_epoch (per_plugin::own<ParameterValueEpoch>())
+ #ifdef PARAMETER_RESOLVED_VERIFY
+ // Diagnostic counters for checking every resolved render read against the layers.
+@@ -51,5 +54,6 @@ inline volatile uint32_t parameterVerifyHeldReads = 0;
+ // file. Announcing those would make every collection resolve its render values again.
+ // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+-inline uint32_t parameter_changes_unannounced = 0;
++PER_PLUGIN(ParameterChangesUnannounced, uint32_t);
++#define parameter_changes_unannounced (per_plugin::own<ParameterChangesUnannounced>())
+ inline void parameterValuesChanged() {
+ 	if (parameter_changes_unannounced != 0) {
+diff --git a/deluge/src/deluge/modulation/patch/patch_cable_set.cpp b/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
+index 080fb86e..508fdd7a 100644
+--- a/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
++++ b/deluge/src/deluge/modulation/patch/patch_cable_set.cpp
+@@ -212,6 +212,6 @@ bool allocateDestinations(std::array<Destination*, 2>& tables) {
+ } // namespace
+ 
+-PatchingReservation::PatchingReservation() : previous_(active), serial_(next_serial++) {
+-	active = this;
++PatchingReservation::PatchingReservation() : previous_(per_plugin::own<Active>()), serial_(per_plugin::own<NextSerial>()++) {
++	per_plugin::own<Active>() = this;
+ }
+ 
+@@ -230,5 +230,5 @@ PatchingReservation::~PatchingReservation() {
+ 		delugeDealloc(entries_);
+ 	}
+-	active = previous_;
++	per_plugin::own<Active>() = previous_;
+ }
+ 
+@@ -279,5 +279,5 @@ bool PatchingReservation::removeRoute(PatchCableSet* set) {
+ 
+ PatchingReservation::Entry* PatchingReservation::find(const PatchCableSet* set) {
+-	for (PatchingReservation* reservation = active; reservation != nullptr; reservation = reservation->previous_) {
++	for (PatchingReservation* reservation = per_plugin::own<Active>(); reservation != nullptr; reservation = reservation->previous_) {
+ 		for (auto& entry : std::span(reservation->entries_, reservation->count_)) {
+ 			if (entry.set == set) {
+diff --git a/deluge/src/deluge/modulation/patch/patch_cable_set.h b/deluge/src/deluge/modulation/patch/patch_cable_set.h
+index 37556c6e..30e10476 100644
+--- a/deluge/src/deluge/modulation/patch/patch_cable_set.h
++++ b/deluge/src/deluge/modulation/patch/patch_cable_set.h
+@@ -17,4 +17,5 @@
+ 
+ #pragma once
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "modulation/params/param_collection.h"
+@@ -114,6 +115,6 @@ private:
+ 	PatchingReservation* previous_;
+ 	uint32_t serial_;
+-	inline static PatchingReservation* active = nullptr;
+-	inline static uint32_t next_serial = 1;
++	PER_PLUGIN(Active, PatchingReservation*);
++	PER_PLUGIN(NextSerial, uint32_t, 1);
+ };
+ 
+diff --git a/deluge/src/deluge/modulation/patch/patcher.cpp b/deluge/src/deluge/modulation/patch/patcher.cpp
+index b8440a6f..d494631c 100644
+--- a/deluge/src/deluge/modulation/patch/patcher.cpp
++++ b/deluge/src/deluge/modulation/patch/patcher.cpp
+@@ -17,4 +17,5 @@
+ 
+ #include "modulation/patch/patcher.h"
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "modulation/params/param_manager.h"
+@@ -47,5 +48,7 @@ namespace {
+ /// patcher, so a range Destination is always patched along with the param it leads to. The first is the neutral depth
+ /// (kNeutralRangeSlot) and never written.
+-std::array<int32_t, kMaxNumPatchCables + 1> range_values = {unipolar::kOne};
++using RangeValuesArray = std::array<int32_t, kMaxNumPatchCables + 1>;
++PER_PLUGIN(RangeValues, RangeValuesArray, {unipolar::kOne});
++#define range_values (per_plugin::own<RangeValues>())
+ 
+ [[gnu::always_inline]] inline int32_t sourceForCable(CableRoute route, const int32_t* source_values) {
+diff --git a/deluge/src/deluge/playback/playback_handler.h b/deluge/src/deluge/playback/playback_handler.h
+index 25034c1c..66efa8ec 100644
+--- a/deluge/src/deluge/playback/playback_handler.h
++++ b/deluge/src/deluge/playback/playback_handler.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "util/d_string.h"
+@@ -296,3 +297,4 @@ private:
+ };
+ 
+-extern PlaybackHandler playbackHandler;
++PER_PLUGIN(ThePlaybackHandler, PlaybackHandler);
++#define playbackHandler (per_plugin::own<ThePlaybackHandler>())
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 98837fb9..f4a8fb5a 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -2960,5 +2960,6 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 	// FIXME(@stellar-aria): if we have simulataneous sounds rendering, they'll overwrite
+ 	// each other in this buffer. It probably should be object or thread-local
+-	alignas(CACHE_LINE_SIZE) static q31_t sound_memory[SSI_TX_BUFFER_NUM_SAMPLES * 2];
++	PER_PLUGIN(SoundMemory, q31_t[SSI_TX_BUFFER_NUM_SAMPLES * 2]);
++	auto& sound_memory = per_plugin::own<SoundMemory>();
+ 	// In mono the voices get the second half, so that the mix can be spread to stereo over itself from the start
+ 	std::span sound_voices{&sound_memory[voice_rendered_in_stereo ? 0 : SSI_TX_BUFFER_NUM_SAMPLES], output.size()};
+@@ -4043,5 +4044,5 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
+ 
+ void Sound::writeSynthMode(SynthMode value) {
+-	numPhysical_ +=
++	per_plugin::own<NumPhysical>() +=
+ 	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
+ 	synthMode = value;
+diff --git a/deluge/src/deluge/processing/sound/sound.h b/deluge/src/deluge/processing/sound/sound.h
+index f8426978..056a5031 100644
+--- a/deluge/src/deluge/processing/sound/sound.h
++++ b/deluge/src/deluge/processing/sound/sound.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "hosted_slot.h" // DeluQ patch 0019: deluge/hosted
+@@ -97,5 +98,5 @@ public:
+ 	~Sound() override {
+ 		DeferredNoteOns::forgetSound(this);
+-		std::erase(AudioEngine::sounds, this);
++		forget(AudioEngine::sounds, this);
+ 		writeSynthMode(SynthMode::SUBTRACTIVE); // no longer counted as physical
+ 	}
+@@ -556,5 +557,5 @@ private:
+ 	void writeSynthMode(SynthMode value);
+ 	/// How many Sounds are in SynthMode::PHYSICAL
+-	static inline int32_t numPhysical_ = 0;
++	PER_PLUGIN(NumPhysical, int32_t);
+ 	friend int32_t physicalSoundCount();
+ };
+@@ -563,4 +564,4 @@ private:
+ /// (maintainPhysicalPools()). Main-loop context only.
+ inline int32_t physicalSoundCount() {
+-	return Sound::numPhysical_;
++	return per_plugin::own<Sound::NumPhysical>();
+ }
+diff --git a/deluge/src/deluge/storage/storage_manager.h b/deluge/src/deluge/storage/storage_manager.h
+index 6bd1fe5f..d7c0efc7 100644
+--- a/deluge/src/deluge/storage/storage_manager.h
++++ b/deluge/src/deluge/storage/storage_manager.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "definitions_cxx.hpp"
+ #include "extern.h"
+@@ -413,5 +414,6 @@ extern JsonSerializer smJsonSerializer;
+ extern JsonDeserializer smJsonDeserializer;
+ extern Serializer& GetSerializer();
+-extern FileDeserializer* activeDeserializer;
++PER_PLUGIN(ActiveDeserializer, FileDeserializer*);
++#define activeDeserializer (per_plugin::own<ActiveDeserializer>())
+ 
+ namespace StorageManager {
+@@ -474,5 +476,6 @@ inline bool presetRefused(Error error) {
+ } // namespace StorageManager
+ 
+-extern FirmwareVersion song_firmware_version;
++PER_PLUGIN(SongFirmwareVersion, FirmwareVersion, FirmwareVersion::current());
++#define song_firmware_version (per_plugin::own<SongFirmwareVersion>())
+ extern FILINFO staticFNO;
+ extern FatFS::Directory staticDIR;
+diff --git a/deluge/src/deluge/util/d_stringbuf.cpp b/deluge/src/deluge/util/d_stringbuf.cpp
+index fb39ae44..ec695248 100644
+--- a/deluge/src/deluge/util/d_stringbuf.cpp
++++ b/deluge/src/deluge/util/d_stringbuf.cpp
+@@ -92,3 +92,3 @@ int32_t stringToInt(char const* __restrict__ string) {
+ // rather than in functions.cpp so host test targets which build the string sources get it without that file.
+ // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays, readability-identifier-naming)
+-char miscStringBuffer[kFilenameBufferSize] __attribute__((aligned(CACHE_LINE_SIZE)));
++// DeluQ plugin: it is in functions.h
+diff --git a/deluge/src/deluge/util/functions.cpp b/deluge/src/deluge/util/functions.cpp
+index ec845cef..1cd3bd7d 100644
+--- a/deluge/src/deluge/util/functions.cpp
++++ b/deluge/src/deluge/util/functions.cpp
+@@ -1370,5 +1370,5 @@ int32_t combineHitStrengths(int32_t strength1, int32_t strength2) {
+ }
+ 
+-uint32_t z = 362436069, w = 521288629;
++// DeluQ plugin: z and w are in waves.h
+ 
+ int32_t random(int32_t upperLimit) {
+@@ -1850,5 +1850,5 @@ Error fatfsErrorToDelugeError(FatFS::Error result) {
+ }
+ 
+-char shortStringBuffer[kShortStringBufferSize] __attribute__((aligned(CACHE_LINE_SIZE)));
++// DeluQ plugin: shortStringBuffer is in functions.h
+ 
+ float sigmoidLikeCurve(const float x, const float xMax, const float softening) {
+diff --git a/deluge/src/deluge/util/functions.h b/deluge/src/deluge/util/functions.h
+index 8d7e44bc..d5b1d805 100644
+--- a/deluge/src/deluge/util/functions.h
++++ b/deluge/src/deluge/util/functions.h
+@@ -18,4 +18,5 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "const_functions.h"
+ #include "definitions_cxx.hpp"
+@@ -400,6 +401,6 @@ int32_t getDecay8(uint32_t input, uint8_t numBitsInInput);
+ int32_t getDecay4(uint32_t input, uint8_t numBitsInInput);
+ 
+-#define znew (z = 36969 * (z & 65535) + (z >> 16))
+-#define wnew (w = 18000 * (w & 65535) + (w >> 16))
++#define znew (per_plugin::own<RandomZ>() = 36969 * (per_plugin::own<RandomZ>() & 65535) + (per_plugin::own<RandomZ>() >> 16))
++#define wnew (per_plugin::own<RandomW>() = 18000 * (per_plugin::own<RandomW>() & 65535) + (per_plugin::own<RandomW>() >> 16))
+ #define MWC (int32_t)((znew << 16) + wnew)
+ 
+@@ -542,8 +543,10 @@ Error fatfsErrorToDelugeError(FatFS::Error result);
+ }
+ 
+-extern char miscStringBuffer[];
++PER_PLUGIN(MiscStringBuffer, char[kFilenameBufferSize]);
++#define miscStringBuffer (per_plugin::own<MiscStringBuffer>())
+ 
+ constexpr size_t kShortStringBufferSize = 64;
+-extern char shortStringBuffer[];
++PER_PLUGIN(ShortStringBuffer, char[kShortStringBufferSize]);
++#define shortStringBuffer (per_plugin::own<ShortStringBuffer>())
+ 
+ struct StereoFloatSample {
+diff --git a/deluge/src/deluge/util/waves.cpp b/deluge/src/deluge/util/waves.cpp
+index f2b27723..c42674c4 100644
+--- a/deluge/src/deluge/util/waves.cpp
++++ b/deluge/src/deluge/util/waves.cpp
+@@ -1,3 +1,3 @@
+ #include "util/waves.h"
+ 
+-uint32_t jcong = 380116160;
++// DeluQ plugin: jcong is in waves.h
+diff --git a/deluge/src/deluge/util/waves.h b/deluge/src/deluge/util/waves.h
+index 2b60eddc..d7243fe2 100644
+--- a/deluge/src/deluge/util/waves.h
++++ b/deluge/src/deluge/util/waves.h
+@@ -1,9 +1,14 @@
+ #pragma once
+ 
++#include "per_plugin.h"
+ #include "util/lookuptables/lookuptables.h"
+ 
+ #define CONG (jcong = 69069 * jcong + 1234567)
+ 
+-extern uint32_t z, w, jcong;
++// The random numbers' state
++PER_PLUGIN(RandomZ, uint32_t, 362436069);
++PER_PLUGIN(RandomW, uint32_t, 521288629);
++PER_PLUGIN(RandomCong, uint32_t, 380116160);
++#define jcong (per_plugin::own<RandomCong>())
+ 
+ /* Basic waveform generation functions.

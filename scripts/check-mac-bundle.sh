@@ -10,8 +10,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 zip=$1
 folder=$(mktemp -d)
 trap 'rm -rf "$folder"' EXIT
-bundle="$folder/DeluQ.vst3"
-contents="$bundle/Contents"
 failed=0
 wrong() { echo "$*" >&2; failed=1; }
 
@@ -47,22 +45,28 @@ except (OSError, zipfile.BadZipFile, RuntimeError, subprocess.CalledProcessError
     sys.exit(f"Cannot unpack {archive}: {error}")
 PY
 
-if [ ! -d "$bundle" ]; then
-	wrong "Missing DeluQ.vst3 at the top of $zip"
-elif links=$(find "$bundle" -type l); then
-	[ -z "$links" ] || wrong "Symlink in DeluQ.vst3: $links"
-else
-	wrong "Cannot check DeluQ.vst3 for symlinks"
-fi
-
 system=$(uname -s)
-if [ "$system" = Darwin ]; then
-	plist="$contents/Info.plist"
-	id=$(plutil -extract CFBundleIdentifier raw -o - "$plist") || id=missing
-	[ "$id" = dev.ericdahl.deluq.plugin ] || wrong "CFBundleIdentifier: expected dev.ericdahl.deluq.plugin, got $id"
+# check <name of the bundle> <its ID> <license>...
+check() {
+	local name=$1 expected_id=$2
+	shift 2
+	local bundle="$folder/$name.vst3"
+	local contents="$bundle/Contents" links plist id archs license file
+	if [ ! -d "$bundle" ]; then
+		wrong "Missing $name.vst3 at the top of $zip"
+	elif links=$(find "$bundle" -type l); then
+		[ -z "$links" ] || wrong "Symlink in $name.vst3: $links"
+	else
+		wrong "Cannot check $name.vst3 for symlinks"
+	fi
 
-	if archs=$(lipo -archs "$contents/MacOS/DeluQ"); then
-		python3 - "$here/../CMakePresets.json" "$archs" <<'PY' || failed=1
+	if [ "$system" = Darwin ]; then
+		plist="$contents/Info.plist"
+		id=$(plutil -extract CFBundleIdentifier raw -o - "$plist") || id=missing
+		[ "$id" = "$expected_id" ] || wrong "CFBundleIdentifier: expected $expected_id, got $id"
+
+		if archs=$(lipo -archs "$contents/MacOS/$name"); then
+			python3 - "$here/../CMakePresets.json" "$archs" "$name" <<'PY' || failed=1
 import json
 import sys
 
@@ -73,28 +77,32 @@ try:
 except (OSError, ValueError, KeyError, StopIteration):
     sys.exit("Cannot read the macos-release architectures from CMakePresets.json")
 if sorted(sys.argv[2].split()) != sorted(expected):
-    sys.exit(f"DeluQ architectures: expected {' '.join(expected)}, got {sys.argv[2]}")
+    sys.exit(f"{sys.argv[3]} architectures: expected {' '.join(expected)}, got {sys.argv[2]}")
 PY
-	else
-		wrong "lipo cannot read Contents/MacOS/DeluQ"
+		else
+			wrong "lipo cannot read Contents/MacOS/$name"
+		fi
+		codesign --verify --deep --strict --verbose=2 "$bundle" || wrong "Invalid signature on $name.vst3"
 	fi
-	codesign --verify --deep --strict --verbose=2 "$bundle" || wrong "Invalid signature on DeluQ.vst3"
-fi
 
-# The copies in the top-level Licenses folder don't count.
-for name in LICENSE NOTICE.md M24-MIT.txt OFL-Barlow.txt OFL-ChakraPetch.txt OFL-Jost.txt OFL-Saira.txt \
-	M24-stmlib.txt RXL-LICENSE.txt RXL-NOTICE.md 303-LICENSE.txt FM1-8P-LICENSE.txt; do
-	file="$contents/Resources/Licenses/$name"
-	[ -f "$file" ] && [ -s "$file" ] || wrong "Missing or empty license: Contents/Resources/Licenses/$name"
-done
+	# The copies in the top-level Licenses folder don't count.
+	for license in "$@"; do
+		file="$contents/Resources/Licenses/$license"
+		[ -f "$file" ] && [ -s "$file" ] || wrong "Missing or empty license: $name.vst3/Contents/Resources/Licenses/$license"
+	done
+}
+check DeluQ dev.ericdahl.deluq.plugin LICENSE NOTICE.md M24-MIT.txt OFL-Barlow.txt OFL-ChakraPetch.txt OFL-Jost.txt OFL-Saira.txt \
+	M24-stmlib.txt RXL-LICENSE.txt RXL-NOTICE.md 303-LICENSE.txt FM1-8P-LICENSE.txt
+check 'DeluQ FX' dev.ericdahl.deluq.fx LICENSE NOTICE.md HAZE-MIT.txt HAZE-stmlib.txt
 [ "$failed" = 0 ] || exit 1
 
 if [ "$system" = Darwin ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-	version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
+	version=$(plutil -extract CFBundleShortVersionString raw -o - "$folder/DeluQ.vst3/Contents/Info.plist")
 	commit=$(git rev-parse HEAD)
 	sum=$(shasum -a 256 "$zip")
 	printf '### DeluQ %s\n\n- Commit %s\n- SHA-256 %s\n' "$version" "$commit" "$sum" >>"$GITHUB_STEP_SUMMARY"
 fi
 if [ "${2:-}" = --pluginval ]; then
-	"$here/pluginval.sh" "$bundle"
+	"$here/pluginval.sh" "$folder/DeluQ.vst3"
+	"$here/pluginval.sh" "$folder/DeluQ FX.vst3"
 fi

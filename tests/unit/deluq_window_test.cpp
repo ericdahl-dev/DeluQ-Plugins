@@ -20,8 +20,8 @@ struct Shop { // the plugin with its window open
 		editor = std::make_unique<DeluqEditor>(plugin);
 		editor->setSize(720, 360);
 	}
-	SynthProcessor plugin;
-	Model& model = plugin.deluq().model;
+	Plugin plugin;
+	Model& model = plugin.model;
 	std::unique_ptr<DeluqEditor> editor;
 	Window& window() { return editor->window(); }
 	Control& control(int knob) { return window().control(knob); }
@@ -96,8 +96,8 @@ struct Mouse {
 };
 
 std::string stateOf(std::string const& synth, std::string const& name, int knobs) {
-	SynthProcessor plugin;
-	plugin.deluq().model.choosePreset(presetNamed(synth, name));
+	Plugin plugin;
+	plugin.model.choosePreset(presetNamed(synth, name));
 	for (int i = 0; i < knobs; i++) {
 		turn(plugin, i + 1, 0.4f);
 	}
@@ -603,7 +603,7 @@ TEST_CASE("DeluQ window: closed in the middle of a drag, it ends the gesture", "
 	mouse.dragUp(50);
 	shop.editor.reset();
 	CHECK(host.heard.back() == "2 ]");
-	CHECK_FALSE(shop.plugin.deluq().knobs[1].held());
+	CHECK_FALSE(shop.plugin.knobs[1].held());
 }
 
 TEST_CASE("DeluQ window: the cells of CHORUS and WAVE", "[deluq][window][mouse]") {
@@ -911,7 +911,7 @@ TEST_CASE("DeluQ window: a screen reader hears what each state is", "[deluq][win
 
 TEST_CASE("DeluQ window: its size, by the corner or the list, is kept", "[deluq][window][size]") {
 	juce::ScopedJuceInitialiser_GUI const juceIsUp;
-	SynthProcessor plugin;
+	Plugin plugin;
 	auto const open = [&] { return std::make_unique<DeluqEditor>(plugin); };
 	auto editor = open();
 	CHECK(editor->getWidth() == 900);
@@ -933,7 +933,7 @@ TEST_CASE("DeluQ window: its size, by the corner or the list, is kept", "[deluq]
 	editor->setSize(1440, 720);
 	editor.reset();
 	auto const state = saved(plugin);
-	SynthProcessor other;
+	Plugin other;
 	load(other, state);
 	CHECK(DeluqEditor(other).getWidth() == 1440);
 }

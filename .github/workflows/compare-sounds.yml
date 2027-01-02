@@ -7,7 +7,12 @@ on:
     paths:
       - engine/**
       - common/**
-      - plugins/deluge_synth/SynthProcessor.*
+      - plugins/deluq/DeluqEngine.h
+      - plugins/deluq/DeluqKnobs.*
+      - plugins/deluq/DeluqModel.*
+      - plugins/deluq/DeluqPlugin.*
+      - plugins/deluq/DeluqShell.*
+      - plugins/deluq/firmware13/**
       - tests/sounds/compare.sh
       - .github/workflows/compare-sounds.yml
   workflow_dispatch:
@@ -64,6 +69,7 @@ jobs:
           echo "$(git log -1 --format='%h %s' "$base") against $(git log -1 --format='%h %s' "$change")" | tee what.txt
           for side in base change; do
             git checkout -q "${!side}"
+            # Older commits have this option; for a newer one it means nothing
             cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON
             cmake --build --preset linux-release --target DeluQ_VST3 trial_host
             mkdir "$side"

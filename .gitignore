@@ -28,3 +28,4 @@ Thumbs.db
 *.obj
 Testing/
 Temporary/
+__pycache__/

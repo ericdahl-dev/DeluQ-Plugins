@@ -1,8 +1,6 @@
 #include "DeluqModel.h"
 #include "DeluqPlugin.h"
 #include "DeluqPresetList.h"
-#include "host_shim/xml_memory_io.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
 #include <algorithm>
 #include <cmath>
 #include <regex>
@@ -25,19 +23,6 @@ int synthOf(std::string_view name) {
 std::string withoutKnobs(std::string const& xml) {
 	static std::regex const knob("\\s*hostedControl[1-8]=\"[^\"]*\"");
 	return std::regex_replace(xml, knob, "");
-}
-/// A sound as this version writes it.
-std::string rewritten(std::string_view xml) {
-	auto const context = std::make_unique<deluge::vst::EngineContext>();
-	deluge::vst::ScopedEngineContext const scope(*context);
-	auto const sound = std::make_unique<deluge::vst::VstSound>();
-	ParamManagerForTimeline params;
-	std::string text;
-	if (deluge::vst::loadSoundPatchFromXml(xml, *context, *sound, params).error == Error::NONE) {
-		text = deluge::vst::MemoryXMLSerializer::serializeSoundPatch(*sound, params, *context);
-	}
-	sound->killAllVoices();
-	return text;
 }
 /// Which of the plugin's presets a sound is, unaltered but for its knobs, whatever it is called; -1 for none.
 int presetOf(std::string const& xml) {
@@ -81,7 +66,7 @@ bool isForUnknownSynth(juce::XmlElement const* state) {
 	if (name.isEmpty()) {
 		name = sound->getChildElementAllSubText("hostedEngine", {}).trim();
 	}
-	return name.isNotEmpty() && hosted::kindOfSavedName(name.toRawUTF8()) == hosted::Kind::NONE;
+	return name.isNotEmpty() && !isSynth(name.toRawUTF8());
 }
 
 Loss lossOf(Sound const& sound, int firstKnob = 0) {
@@ -105,11 +90,7 @@ Sound comingBack(Sound sound) {
 }
 } // namespace
 
-char const* synthName(int synth) {
-	return hosted::kEngines[synth].menuName;
-}
-
-Model::Model(deluge::vst::SynthProcessor& plugin, Knobs& knobs, Asked& asked) : plugin_(plugin), knobs_(knobs), asked_(asked) {
+Model::Model(Plugin& plugin, Knobs& knobs, Asked& asked) : plugin_(plugin), knobs_(knobs), asked_(asked) {
 	startTimerHz(20);
 }
 Model::~Model() {
@@ -151,7 +132,7 @@ std::optional<Sound> Model::now() const {
 	if (synth_ < 0) {
 		return {};
 	}
-	return Sound{.synth = synth_, .preset = preset_, .file = file_, .fromSet = fromSet_, .name = plugin_.getPatchName(), .model = modelName(),
+	return Sound{.synth = synth_, .preset = preset_, .file = file_, .fromSet = fromSet_, .name = plugin_.engine().name(), .model = modelName(),
 	             .xml = stateText(), .whose = knobs_.whose()};
 }
 
@@ -159,7 +140,7 @@ std::string Model::stateText() const {
 	juce::MemoryBlock state;
 	plugin_.getStateInformation(state);
 	std::string text(static_cast<char const*>(state.getData()), state.getSize());
-	return text.starts_with('<') ? text : plugin_.exportDelugeXmlPreset(); // with samples it isn't a text
+	return text.starts_with('<') ? text : plugin_.engine().preset(); // with samples it isn't a text
 }
 
 void Model::say(Event event) {
@@ -168,20 +149,17 @@ void Model::say(Event event) {
 	event_.number = number;
 }
 void Model::refuse(Refusal why, std::string file) {
-	say({.kind = Event::Kind::Refused, .name = synth_ < 0 ? "" : plugin_.getPatchName(), .other = std::move(file), .refusal = why});
+	say({.kind = Event::Kind::Refused, .name = synth_ < 0 ? "" : plugin_.engine().name(), .other = std::move(file), .refusal = why});
 }
 
 // ---- sounds
 
-Error Model::play(Sound const& sound, Assets const& assets) {
-	auto& deluq = plugin_.deluq();
-	deluq.nextWhose = sound.whose;
-	Error const error = plugin_.loadDelugeState(sound.xml, assets, sound.name);
-	deluq.nextWhose = {};
-	if (error != Error::NONE) {
-		return error;
+Read Model::play(Sound const& sound, Assets const& assets) {
+	Read const read = plugin_.play(sound.xml, assets, sound.name, sound.whose);
+	if (read != Read::Ok) {
+		return read;
 	}
-	synth_ = deluq.loadedSynth();
+	synth_ = plugin_.loadedSynth();
 	preset_ = sound.preset;
 	file_ = sound.file;
 	fromSet_ = sound.fromSet;
@@ -190,14 +168,14 @@ Error Model::play(Sound const& sound, Assets const& assets) {
 	for (int i = 0; i < kKnobs; i++) {
 		forHost(i, ForHost::Tell);
 	}
-	return error;
+	return read;
 }
 
-Error Model::replaceWith(Sound const& sound, Event::Kind how, Assets const& assets) {
+Read Model::replaceWith(Sound const& sound, Event::Kind how, Assets const& assets) {
 	auto before = now();
-	Error const error = play(sound, assets);
-	if (error != Error::NONE) {
-		return error;
+	Read const read = play(sound, assets);
+	if (read != Read::Ok) {
+		return read;
 	}
 	auto& ofThisSynth = last_[size_t(synth_)];
 	if (before && before->synth != synth_) {
@@ -209,29 +187,27 @@ Error Model::replaceWith(Sound const& sound, Event::Kind how, Assets const& asse
 	say({});
 	// A host may load what plays already: nothing is lost then
 	if (Loss const loss = lost ? lossOf(*lost) : Loss(); loss.any() && lost->xml != stateText()) {
-		say({.kind = how, .name = plugin_.getPatchName(), .other = lost->name, .loss = loss});
+		say({.kind = how, .name = plugin_.engine().name(), .other = lost->name, .loss = loss});
 		kept_ = Kept{.sound = *lost, .loss = loss, .order = ++order_};
 	}
 	if (plays_) {
 		putAside();
 	}
-	return error;
+	return read;
 }
 
 void Model::putAside() {
 	aside_ = std::move(plays_);
 	plays_.reset();
 	aside_->order = ++order_;
-	say({.kind = Event::Kind::PutAside, .name = plugin_.getPatchName()});
+	say({.kind = Event::Kind::PutAside, .name = plugin_.engine().name()});
 }
 
 void Model::playSilence(Unplayable&& sound) {
 	if (auto before = now()) {
 		last_[size_t(before->synth)] = std::move(before);
 	}
-	plugin_.deluq().nextIsSilent = true;
-	(void)plugin_.loadDelugeState(firstPreset().xml, {}, {});
-	plugin_.deluq().nextIsSilent = false;
+	(void)plugin_.play(firstPreset().xml, {}, {}, {}, true);
 	asked_.clear();
 	synth_ = preset_ = -1;
 	file_ = false;
@@ -259,7 +235,7 @@ void Model::chooseSynth(int synth) {
 		int const first = firstOf(synth);
 		next = {.synth = synth, .preset = first, .name = presets()[size_t(first)].name, .xml = std::string(presets()[size_t(first)].xml)};
 	}
-	if (play(next) != Error::NONE) {
+	if (play(next) != Read::Ok) {
 		return;
 	}
 	last.reset();
@@ -293,7 +269,7 @@ int Model::neighbor(int by) const {
 	return first + (preset_ < 0 ? (by > 0 ? 0 : count - 1) : (preset_ - first + by + count) % count);
 }
 
-Error Model::load(std::string_view xml, std::string_view name) {
+Read Model::load(std::string_view xml, std::string_view name) {
 	Act const act(*this);
 	return replaceWith({.file = true, .name = std::string(name), .xml = std::string(xml)}, Event::Kind::Loaded);
 }
@@ -301,12 +277,12 @@ Error Model::load(std::string_view xml, std::string_view name) {
 Refusal Model::loadFile(juce::File const& file) {
 	Act const act(*this);
 	Refusal why = Refusal::Unopened;
-	juce::MemoryBlock read;
-	if (file.existsAsFile() && file.loadFileAsData(read)) {
-		Error const error = load({static_cast<char const*>(read.getData()), read.getSize()}, file.getFileNameWithoutExtension().toStdString());
-		why = error == Error::NONE               ? Refusal::None
-		      : error == Error::FILE_UNSUPPORTED ? Refusal::NotOurs
-		                                         : Refusal::Unreadable;
+	juce::MemoryBlock bytes;
+	if (file.existsAsFile() && file.loadFileAsData(bytes)) {
+		Read const read = load({static_cast<char const*>(bytes.getData()), bytes.getSize()}, file.getFileNameWithoutExtension().toStdString());
+		why = read == Read::Ok        ? Refusal::None
+		      : read == Read::NotOurs ? Refusal::NotOurs
+		                              : Refusal::Unreadable;
 	}
 	if (why != Refusal::None) {
 		refuse(why, file.getFileName().toStdString());
@@ -342,7 +318,7 @@ std::optional<Offer> Model::offer() const {
 	}
 	Sound const& sound = kept_->sound;
 	Offer offer{.synth = sound.synth == synth_ ? "" : synthName(sound.synth), .name = sound.name, .loss = kept_->loss};
-	if (sound.synth == synth_ && sound.name == plugin_.getPatchName() && sound.model != modelName()) {
+	if (sound.synth == synth_ && sound.name == plugin_.engine().name() && sound.model != modelName()) {
 		offer.model = sound.model;
 	}
 	return offer;
@@ -360,7 +336,7 @@ void Model::putBack() {
 	}
 	Kept const kept = *kept_;
 	auto before = now();
-	if (play(comingBack(kept.sound)) != Error::NONE) {
+	if (play(comingBack(kept.sound)) != Read::Ok) {
 		return;
 	}
 	auto& ofThisSynth = last_[size_t(synth_)];
@@ -526,8 +502,8 @@ void Model::hostLoads(std::string_view xml, Assets assets, juce::MemoryBlock con
 	Whose whose;
 	whose.fill(Who::Set);
 	Sound sound{.fromSet = true, .xml = std::string(xml), .whose = whose};
-	if (replaceWith(sound, Event::Kind::HostLoaded, assets) == Error::NONE) {
-		preset_ = presetOf(plugin_.exportDelugeXmlPreset());
+	if (replaceWith(sound, Event::Kind::HostLoaded, assets) == Read::Ok) {
+		preset_ = presetOf(plugin_.engine().preset());
 		if (width > 0) {
 			setWindowWidth(width);
 		}
@@ -577,7 +553,7 @@ bool Model::isFile() const {
 }
 std::string Model::name() const {
 	std::lock_guard const lock(mutex_);
-	return synth_ < 0 ? "Unknown sound" : plugin_.getPatchName();
+	return synth_ < 0 ? "Unknown sound" : plugin_.engine().name();
 }
 std::optional<Sound> Model::lastOf(int synth) const {
 	std::lock_guard const lock(mutex_);

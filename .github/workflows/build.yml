@@ -20,6 +20,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check the Mac zip rules on small archives
         run: tests/check_mac_bundle_test.sh
+      - name: The shell reaches the engine through its one interface
+        run: |
+          python3 -m unittest discover -v -s tests/interface
+          python3 tests/interface/check.py
 
   linux:
     runs-on: ubuntu-24.04
@@ -59,7 +63,7 @@ jobs:
           key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-linux-
       - name: Configure
-        run: cmake --preset linux-release -DDELUQ_BUILD_ORIGINALS=ON -DDELUQ_BUILD_NUMBER="$(git rev-list --count HEAD)"
+        run: cmake --preset linux-release -DDELUQ_BUILD_TEST_PLUGIN=ON -DDELUQ_BUILD_NUMBER="$(git rev-list --count HEAD)"
       - name: Build
         run: cmake --build --preset linux-release
       # Also after a failure, so that the next try only compiles what changed
@@ -92,6 +96,12 @@ jobs:
         timeout-minutes: 10
         run: |
           plugin=$(find "$PWD/build/linux-release/plugins/deluq" -type d -name DeluQ.vst3 -prune)
+          xvfb-run -a scripts/pluginval.sh "$plugin"
+      - name: Validate DeluQ FX with pluginval
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          plugin=$(find "$PWD/build/linux-release/plugins/deluq_fx" -type d -name 'DeluQ FX.vst3' -prune)
           xvfb-run -a scripts/pluginval.sh "$plugin"
 
   # The same tests under the address and undefined-behavior sanitizers
