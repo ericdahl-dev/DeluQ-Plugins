@@ -19,6 +19,7 @@ namespace deluq::board {
 /// What the firmware's SoundInstrument adds to a Sound, as far as it's needed: the keys and the arpeggiator
 class KeyedSound final : public Sound {
 public:
+	~KeyedSound() override { killAllVoices(); } // as the firmware before it deletes one: a voice's end asks for the arpeggiator
 	ArpeggiatorSettings* getArpSettings(InstrumentClip* = nullptr) override { return &arpSettings; }
 	ArpeggiatorBase* getArp() override { return &arpeggiator; }
 	bool readTagFromFile(Deserializer&, char const*) override { return false; }
