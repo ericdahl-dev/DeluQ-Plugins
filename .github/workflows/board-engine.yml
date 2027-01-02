@@ -179,6 +179,7 @@ jobs:
             PT_BPM=$(cat "$name.bpm" 2>/dev/null || echo 120) build/linux-board-engine/plugins/deluq/board/cuts "$sound" "$name.notes" \
               "cut/$(basename "$name").raw" >"cut/$(basename "$name").log"
           done
+          cp build/linux-board-engine/plugins/deluq/board/cuts cut/
       - name: Play the others
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.others }}
         run: |
@@ -299,4 +300,11 @@ jobs:
       # Not with the plugin: tests/board_engine/cuts.cpp. What is the same here differs above by where the renders are cut, and by nothing else
       - name: The Deluge's own, cut where the board cuts
         if: ${{ !cancelled() }}
-        run: python3 tests/board/same.py renders/played-by-cuts renders/played-by-board-deluge deluge information | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          cd renders/played-by-cuts
+          PYTHONPATH=../../tests/board python3 -c 'import compare; compare.read_wav("../played-by-board-deluge/deluge-24dB.wav").tofile(open("board", "wb"))'
+          chmod +x cuts
+          of=../../information/deluge-24dB
+          PT_BPM=$(cat $of.bpm) ./cuts $of.preset $of.notes deluge-24dB.raw board | tee deluge-24dB.log
+          cd ../..
+          python3 tests/board/same.py renders/played-by-cuts renders/played-by-board-deluge deluge information | tee -a "$GITHUB_STEP_SUMMARY"
