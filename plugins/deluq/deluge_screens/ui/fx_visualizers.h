@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/ui/deluge_knob.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_knob.h"
 #include "model/mod_controllable/filters/filter_config.h"
 #include <cstdint>
 #include <functional>

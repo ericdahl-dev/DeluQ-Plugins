@@ -1,5 +1,5 @@
-#include "common/ui/osc_wave_display.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/osc_wave_display.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include "dsp/oscillators/basic_waves.h"
 #include "util/lookuptables/lookuptables.h"
 #include "util/waves.h"

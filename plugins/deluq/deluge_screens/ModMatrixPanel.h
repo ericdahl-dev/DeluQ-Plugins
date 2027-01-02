@@ -1,8 +1,8 @@
 #pragma once
 
 #include "common/patch_cable_bridge.h"
-#include "common/ui/deluge_theme.h"
-#include "common/ui/mod_source_pill.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/mod_source_pill.h"
 #include "plugins/deluq/firmware13/Firmware13.h"
 #include <array>
 #include <functional>

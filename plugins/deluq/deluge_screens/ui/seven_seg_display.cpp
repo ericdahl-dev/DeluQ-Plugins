@@ -1,5 +1,5 @@
-#include "common/ui/seven_seg_display.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/seven_seg_display.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include <algorithm>
 #include <array>
 #include <cctype>

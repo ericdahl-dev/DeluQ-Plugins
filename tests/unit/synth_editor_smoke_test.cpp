@@ -2,10 +2,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "common/param_bridge.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_descriptor.h"
-#include "plugins/deluge_synth/SynthEditor.h"
+#include "plugins/deluq/deluge_screens/SynthEditor.h"
 #include "tests/deluge_synth/SynthProcessor.h"
 #include <algorithm>
 #include <array>

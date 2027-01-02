@@ -1,5 +1,5 @@
-#include "common/ui/arp_pattern_display.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/arp_pattern_display.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include <algorithm>
 #include <cmath>
 

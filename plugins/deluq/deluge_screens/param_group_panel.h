@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/param_bridge.h"
-#include "common/ui/deluge_look_and_feel.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_look_and_feel.h"
 #include <atomic>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>

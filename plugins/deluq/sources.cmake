@@ -13,11 +13,24 @@ set(DELUQ_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/DeluqWindow.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/DeluqWords.cpp"
 )
-# The screens of the Deluge's own synths: built and tested, but no part of the plugin yet
+# The synth screens of the Deluge's own synths: built and tested, but no part of the plugin yet
 set(DELUQ_SCREEN_SOURCES
-    "${CMAKE_CURRENT_LIST_DIR}/../deluge_synth/ModMatrixPanel.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../deluge_synth/SynthEditor.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../deluge_synth/SynthMainView.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ModMatrixPanel.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/SynthEditor.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/SynthMainView.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/param_group_panel.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/arp_pattern_display.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/deluge_knob.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/deluge_look_and_feel.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/dx7_algo_scope.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/envelope_graph.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/filter_curve_display.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/fx_visualizers.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/lfo_graph.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/mod_source_pill.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/osc_wave_display.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/rgb_pad_button.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/deluge_screens/ui/seven_seg_display.cpp"
 )
 # What makes the sound, behind DeluqEngine.h. Another engine's folder would be chosen here.
 set(DELUQ_ENGINE_SOURCES

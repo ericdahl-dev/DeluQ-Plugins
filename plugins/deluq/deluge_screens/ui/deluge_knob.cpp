@@ -1,5 +1,5 @@
-#include "common/ui/deluge_knob.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_knob.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>

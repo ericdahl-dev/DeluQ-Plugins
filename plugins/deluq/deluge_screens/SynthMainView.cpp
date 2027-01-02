@@ -1,5 +1,5 @@
-#include "plugins/deluge_synth/SynthMainView.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/SynthMainView.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include "gui/menu_item/value_scaling.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_descriptor.h"

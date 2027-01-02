@@ -1,6 +1,6 @@
-#include "plugins/deluge_synth/ModMatrixPanel.h"
+#include "plugins/deluq/deluge_screens/ModMatrixPanel.h"
 #include "common/param_bridge.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_descriptor.h"
 #include "modulation/patch/patch_cable.h"

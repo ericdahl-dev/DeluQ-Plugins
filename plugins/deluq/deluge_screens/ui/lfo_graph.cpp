@@ -1,5 +1,5 @@
-#include "common/ui/lfo_graph.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/lfo_graph.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include "util/lookuptables/lookuptables.h"
 #include "util/waves.h"
 #include <algorithm>

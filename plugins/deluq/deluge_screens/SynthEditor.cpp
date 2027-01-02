@@ -1,5 +1,5 @@
-#include "plugins/deluge_synth/SynthEditor.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/SynthEditor.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include <algorithm>
 #include <cmath>
 

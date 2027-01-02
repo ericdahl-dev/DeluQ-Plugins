@@ -1,5 +1,5 @@
-#include "common/ui/rgb_pad_button.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/rgb_pad_button.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include <algorithm>
 #include <cmath>
 

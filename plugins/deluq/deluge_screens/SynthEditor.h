@@ -1,8 +1,8 @@
 #pragma once
 
-#include "common/param_group_panel.h"
-#include "common/ui/seven_seg_display.h"
-#include "plugins/deluge_synth/SynthMainView.h"
+#include "plugins/deluq/deluge_screens/param_group_panel.h"
+#include "plugins/deluq/deluge_screens/ui/seven_seg_display.h"
+#include "plugins/deluq/deluge_screens/SynthMainView.h"
 #include "plugins/deluq/firmware13/Firmware13.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>

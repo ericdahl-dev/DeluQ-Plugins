@@ -1,5 +1,5 @@
-#include "common/ui/fx_visualizers.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/fx_visualizers.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

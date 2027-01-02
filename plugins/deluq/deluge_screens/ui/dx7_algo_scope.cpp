@@ -1,5 +1,5 @@
-#include "common/ui/dx7_algo_scope.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/ui/dx7_algo_scope.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include "dsp/dx/fm_core.h"
 #include <algorithm>
 #include <array>

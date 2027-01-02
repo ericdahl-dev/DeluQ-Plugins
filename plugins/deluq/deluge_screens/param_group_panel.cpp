@@ -1,5 +1,5 @@
-#include "common/param_group_panel.h"
-#include "common/ui/deluge_theme.h"
+#include "plugins/deluq/deluge_screens/param_group_panel.h"
+#include "plugins/deluq/deluge_screens/ui/deluge_theme.h"
 #include <algorithm>
 #include <cmath>
 

@@ -136,10 +136,9 @@ if(DELUQ_BUILD_TEST_PLUGIN)
     add_subdirectory(deluge_synth)
 endif()
 
-
 if(DELUGE_VST_ENABLE_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Disable ASLR at test-launch time on Linux kernels with high mmap_rnd_bits so GCC TSan works under ctest.
-    # Note: SynthEditorSmokeTest and FxEditorSmokeTest are omitted under TSan because JUCE GUI/X11/FreeType
+    # Note: SynthEditorSmokeTest is omitted under TSan because JUCE GUI/X11/FreeType
     # fontconfig initialization spawns background threads and triggers third-party TSan reports outside our DSP/state code.
     set(_tsan_launcher setarch ${CMAKE_HOST_SYSTEM_PROCESSOR} -R)
     add_test(NAME MultiInstanceIsolationTest
