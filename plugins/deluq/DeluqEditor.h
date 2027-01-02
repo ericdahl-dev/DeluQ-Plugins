@@ -1,13 +1,13 @@
 // DeluQ's editor: the window (DeluqWindow) at any size from 720 x 360 to twice that, and what only a plugin's editor can do.
 #pragma once
+#include "DeluqPlugin.h"
 #include "DeluqWindow.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
 
 namespace deluq {
 
 class DeluqEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget {
 public:
-	explicit DeluqEditor(deluge::vst::SynthProcessor& processor);
+	explicit DeluqEditor(Plugin& plugin);
 	~DeluqEditor() override;
 
 	Window& window() { return window_; }

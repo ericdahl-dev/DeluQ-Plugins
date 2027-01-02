@@ -11,7 +11,7 @@
 #include "modulation/params/param_manager.h"
 #include "modulation/params/param_set.h"
 #include "modulation/patch/patch_cable_set.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "tests/deluge_synth/SynthProcessor.h"
 #include <algorithm>
 #include <array>
 #include <atomic>

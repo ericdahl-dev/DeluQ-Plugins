@@ -1,0 +1,67 @@
+ModMatrixPanel.cpp includes common/param_bridge.h
+ModMatrixPanel.cpp includes modulation/params/param.h
+ModMatrixPanel.cpp includes modulation/params/param_descriptor.h
+ModMatrixPanel.cpp includes modulation/patch/patch_cable.h
+ModMatrixPanel.cpp calls canSourcePatchToParam x2
+ModMatrixPanel.cpp calls clearModForDestination x3
+ModMatrixPanel.cpp calls deleteModCable x5
+ModMatrixPanel.cpp calls getPatchCableBridge x13
+ModMatrixPanel.cpp calls pushModCommand x11
+ModMatrixPanel.h includes common/patch_cable_bridge.h
+ModMatrixPanel.h includes plugins/deluq/firmware13/Firmware13.h
+SynthEditor.cpp calls drainRetiredSnapshotsForUi x1
+SynthEditor.cpp calls exportDelugeXmlPreset x3
+SynthEditor.cpp calls getActiveVoiceCount x1
+SynthEditor.cpp calls getApvts x5
+SynthEditor.cpp calls getFirmwareBadge x1
+SynthEditor.cpp calls getLastErrorText x1
+SynthEditor.cpp calls getOutputLevelL x1
+SynthEditor.cpp calls getOutputLevelR x1
+SynthEditor.cpp calls getParamBridge x6
+SynthEditor.cpp calls getPatchCableBridge x1
+SynthEditor.cpp calls getPatchName x1
+SynthEditor.cpp calls getWarnings x1
+SynthEditor.cpp calls loadDelugeXmlPreset x1
+SynthEditor.cpp calls resetToInitPatch x1
+SynthEditor.h includes plugins/deluq/firmware13/Firmware13.h
+SynthMainView.cpp includes gui/menu_item/value_scaling.h
+SynthMainView.cpp includes modulation/params/param.h
+SynthMainView.cpp includes modulation/params/param_descriptor.h
+SynthMainView.cpp includes modulation/patch/patch_cable.h
+SynthMainView.cpp calls canSourcePatchToParam x1
+SynthMainView.cpp calls deleteModCable x2
+SynthMainView.cpp calls getActiveVoiceCount x1
+SynthMainView.cpp calls getApvts x12
+SynthMainView.cpp calls getArpNotePattern x1
+SynthMainView.cpp calls getArpStepIndex x1
+SynthMainView.cpp calls getCompressorGrDb x1
+SynthMainView.cpp calls getDx7Telemetry x2
+SynthMainView.cpp calls getEnvLevel x2
+SynthMainView.cpp calls getFirmwareBadge x1
+SynthMainView.cpp calls getLfoPhase x1
+SynthMainView.cpp calls getPatchCableBridge x1
+SynthMainView.cpp calls getPatchName x1
+SynthMainView.cpp calls getSidechainDuckGain x2
+SynthMainView.cpp calls getStageActiveMask x1
+SynthMainView.cpp calls pushModCommand x2
+SynthMainView.cpp calls setArpNotePattern x1
+SynthMainView.cpp calls setDx7EngineMode x4
+SynthMainView.cpp calls setDx7Feedback x2
+SynthMainView.cpp calls setDx7OpMask x2
+SynthMainView.h includes common/param_bridge.h
+SynthMainView.h includes common/patch_cable_bridge.h
+SynthMainView.h includes plugins/deluq/firmware13/Firmware13.h
+param_group_panel.h includes common/param_bridge.h
+ui/arp_pattern_display.h includes definitions_cxx.hpp
+ui/arp_pattern_display.h includes modulation/arpeggiator.h
+ui/dx7_algo_scope.cpp includes dsp/dx/fm_core.h
+ui/dx7_algo_scope.h includes definitions_cxx.hpp
+ui/fx_visualizers.h includes model/mod_controllable/filters/filter_config.h
+ui/lfo_graph.cpp includes util/lookuptables/lookuptables.h
+ui/lfo_graph.cpp includes util/waves.h
+ui/lfo_graph.h includes definitions_cxx.hpp
+ui/mod_source_pill.h includes definitions_cxx.hpp
+ui/osc_wave_display.cpp includes dsp/oscillators/basic_waves.h
+ui/osc_wave_display.cpp includes util/lookuptables/lookuptables.h
+ui/osc_wave_display.cpp includes util/waves.h
+ui/osc_wave_display.h includes definitions_cxx.hpp

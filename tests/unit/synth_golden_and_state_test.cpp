@@ -3,7 +3,7 @@
 
 #include "host_shim/memory_shim.h"
 #include "host_shim/vst_state_envelope.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "tests/deluge_synth/SynthProcessor.h"
 #include "saved_project_compat_test.h"
 #include <algorithm>
 #include <array>

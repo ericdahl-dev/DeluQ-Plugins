@@ -20,7 +20,7 @@ BAR = 4 * 96
 BARS = 2  # what is played; the clip is twice as long, so that its loop doesn't begin again
 
 
-def read_notes(path):
+def read_notes(path, samples_per_tick=SAMPLES_PER_TICK):
     notes = []
     with open(path, encoding="utf-8") as lines:
         for line in lines:
@@ -33,7 +33,7 @@ def read_notes(path):
             for at in (tick, tick + length):
                 # The firmware cuts a tick's time down to a whole sample (playback_handler.cpp, scheduledSwungTickTime);
                 # trial_host rounds it. They agree where the fraction is under a half.
-                if at * SAMPLES_PER_TICK % 1 >= 0.5:
+                if at * samples_per_tick % 1 >= 0.5:
                     sys.exit(f"{path}: tick {at} isn't on the same sample on both sides")
             if tick < 0 or length <= 0 or tick + length >= BARS * BAR:
                 sys.exit(f"{path}: outside of the {BARS} bars: {line.strip()}")
@@ -59,7 +59,7 @@ def note_rows(notes):
     )
 
 
-def song_of(preset, notes):
+def song_of(preset, notes, samples_per_tick=SAMPLES_PER_TICK):
     """The song's text, from the preset's and read_notes()'."""
     found = re.search(r"<sound\b(.*?)>(.*)</sound>", preset, re.S)
     if not found:
@@ -73,7 +73,7 @@ def song_of(preset, notes):
     versions = re.findall(r'\b(?:firmwareVersion|earliestCompatibleFirmware)="[^"]*"', attributes)
     for version in versions:  # the song's own, which count for all that is in it
         attributes = attributes.replace(version, "")
-    fraction = int(SAMPLES_PER_TICK % 1 * 2**32)
+    fraction = int(samples_per_tick % 1 * 2**32)
     fraction -= 2**32 if fraction >= 2**31 else 0
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <song
@@ -86,7 +86,7 @@ def song_of(preset, notes):
 	yScrollArrangementView="-7"
 	xScrollArrangementView="0"
 	xZoomArrangementView="192"
-	timePerTimerTick="{int(SAMPLES_PER_TICK)}"
+	timePerTimerTick="{int(samples_per_tick)}"
 	timerTickFraction="{fraction}"
 	rootNote="0"
 	inputTickMagnitude="2"

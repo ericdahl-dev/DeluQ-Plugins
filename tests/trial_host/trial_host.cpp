@@ -1,7 +1,7 @@
 // The trial's small host: the built VST3 from outside. Every instance gets a preset as its state and notes, and its output is written as
 // raw 32-bit words at the host's rate.
-//   trial_host synth <DelugeSynth.vst3> <rate> <block> <seconds> <one|threads> <preset.xml> <notes> <out.raw> [<preset> <notes> <out> ...]
-//   trial_host fx <DelugeFX.vst3> <rate> <block> <in.raw> <state.xml> <out.raw>
+//   trial_host synth <DeluQ.vst3> <rate> <block> <seconds> <one|threads> <preset.xml> <notes> <out.raw> [<preset> <notes> <out> ...]
+//   trial_host fx <an effect.vst3> <rate> <block> <in.raw> <state.xml> <out.raw>
 //   trial_host version <DeluQ.vst3> <expected>
 //   trial_host latency <DeluQ.vst3> <preset.xml> [<tolerance ms>]
 // "threads" renders every instance on a thread of its own, all of them at once, as a host with several cores does.

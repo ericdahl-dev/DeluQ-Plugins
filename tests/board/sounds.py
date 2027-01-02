@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """The sounds that the plugin and the board's build of DeluQ both play, for tests/board/report.py to compare.
 
-  sounds.py <folder>   writes for each sound <name>.preset and <name>.notes, for the plugin, and <name>.XML, a song, for the board,
+  sounds.py <folder> [303 | deluge | deluge-gate | deluge-information]
+                       writes for each sound <name>.preset and <name>.notes, for the plugin, and <name>.XML, a song, for the board,
                        and <name>+later.XML, the song with its notes later (itself.py)
+                       303: only the sounds for the build with the board's own engine (same.py)
+                       deluge: the Deluge's own synth in that build: those that have to be the same, and those for information; or only one
+                       of the two. Where the tempo isn't 120 BPM, <name>.bpm says it, and there is no song with its notes later
 """
 import glob
 import os
@@ -25,6 +29,7 @@ class Sound:
     title: str  # of the table it is in
     preset: str
     notes: str = os.path.join(HERE, "notes.txt")
+    samples_per_tick: float = make_song.SAMPLES_PER_TICK
 
 
 def read(path):
@@ -128,18 +133,62 @@ def all_sounds():
     return [*presets(), *without_rests(), *around_a_synth(), *drum_settings()]
 
 
+def of_the_303():
+    """Each preset of the 303, with four lines of notes: with rests, sliding, short, and uneven: off the beat, accented, sliding or not."""
+    for preset in presets():
+        if 'hostedEngine="303"' in preset.preset:
+            for kind in ("", "-legato", "-short-rests", "-uneven"):
+                yield Sound(f"{preset.name}{kind}", "The 303", preset.preset, os.path.join(HERE, f"notes{kind}.txt"))
+
+
+# A Deluge voice's samples depend on where the renders are cut, and the two sides cut at the same places only if each note begins and ends
+# at a multiple of 64 samples: the plugin cuts there, and deluq-bounce at each event as well.
+EVEN = 256  # samples a tick, 107.67 BPM
+DELUGE = (
+    ("plain", {}),
+    ("svf", {"sound": {"lpfMode": "SVF_Band"}, "params": around.LOW_PASS}),
+    ("envelope", {"envelope1": around.ENVELOPE}),
+)
+
+
+def of_the_deluge():
+    """What has to be the same: a plain saw, its filter and its envelope, and one that the plugin turned and saved (board_engine_test)."""
+    yield Sound("deluge-saved", "The Deluge's own", read(os.path.join(HERE, "saved.preset")), samples_per_tick=EVEN)
+    for name, changes in DELUGE:
+        for kind in ("", "-legato"):
+            notes = os.path.join(HERE, f"notes{kind}.txt")
+            yield Sound(f"deluge-{name}{kind}", "The Deluge's own", around.changed(around.PLAIN, **changes), notes, EVEN)
+
+
+def of_the_deluge_for_information():
+    """The same with notes off the 64 samples, as a host has them, and the ladder, which mixes in noise."""
+    for name, changes in DELUGE:
+        yield Sound(f"deluge-{name}-uneven", "The Deluge's own", around.changed(around.PLAIN, **changes), os.path.join(HERE, "notes-uneven.txt"))
+    yield Sound("deluge-24dB", "The Deluge's own", around.changed(around.PLAIN, params=around.LOW_PASS), samples_per_tick=EVEN)
+
+
+SETS = {
+    "303": of_the_303,
+    "deluge": lambda: [*of_the_deluge(), *of_the_deluge_for_information()],
+    "deluge-gate": of_the_deluge,
+    "deluge-information": of_the_deluge_for_information,
+}
+
+
 def main(arguments):
-    if len(arguments) != 1:
+    if len(arguments) not in (1, 2) or any(name not in SETS for name in arguments[1:]):
         sys.exit(__doc__)
     os.makedirs(arguments[0], exist_ok=True)
-    for sound in all_sounds():
-        notes = make_song.read_notes(sound.notes)
+    for sound in SETS[arguments[1]]() if arguments[1:] else all_sounds():
+        notes = make_song.read_notes(sound.notes, sound.samples_per_tick)
         files = [
             (".preset", sound.preset),
             (".notes", read(sound.notes)),
-            (".XML", make_song.song_of(sound.preset, notes)),
+            (".XML", make_song.song_of(sound.preset, notes, sound.samples_per_tick)),
         ]
-        if not re.search(r'<lfo\d\b[^>]*syncLevel="[1-9]', sound.preset):  # a synced LFO is elsewhere by then
+        if sound.samples_per_tick != make_song.SAMPLES_PER_TICK:
+            files.append((".bpm", f"{44100 * 60 / (sound.samples_per_tick * 96)!r}\n"))
+        elif not re.search(r'<lfo\d\b[^>]*syncLevel="[1-9]', sound.preset):  # a synced LFO is elsewhere by then
             files.append(("+later.XML", make_song.song_of(sound.preset, [(tick + LATER, *more) for tick, *more in notes])))
         for ending, text in files:
             with open(os.path.join(arguments[0], f"{sound.name}{ending}"), "w", encoding="utf-8") as out:

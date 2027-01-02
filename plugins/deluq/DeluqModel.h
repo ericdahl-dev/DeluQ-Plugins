@@ -6,24 +6,13 @@
 #pragma once
 #include "DeluqAsked.h"
 #include "DeluqWords.h"
-#include "definitions_cxx.hpp"
 #include <juce_events/juce_events.h>
 #include <mutex>
 #include <optional>
 
-namespace deluge::vst {
-class SynthProcessor;
-struct ParsedPatchState;
-class VstSound;
-struct EmbeddedAssetArchive;
-} // namespace deluge::vst
-class ParamManagerForTimeline;
-
 namespace deluq {
 
-inline constexpr int kSynths = 6;
-/// As the window's tabs name them: FM1-8P, 303, MINI, DRUM, RXL, M24.
-char const* synthName(int synth);
+class Plugin;
 
 /// A sound that can come back.
 struct Sound {
@@ -38,7 +27,7 @@ struct Sound {
 
 class Model final : private juce::Timer {
 public:
-	Model(deluge::vst::SynthProcessor& plugin, Knobs& knobs, Asked& asked);
+	Model(Plugin& plugin, Knobs& knobs, Asked& asked);
 	~Model() override;
 
 	// ---- what the player does
@@ -46,7 +35,7 @@ public:
 	void choosePreset(int preset); ///< of presets(); nothing for a number that none has
 	void step(int by);             ///< within the synth; after the last the first
 	Refusal loadFile(juce::File const& file);
-	Error load(std::string_view xml, std::string_view name);
+	Read load(std::string_view xml, std::string_view name);
 	Refusal dropFiles(juce::StringArray const& files);
 	void putBack();
 	/// The sound this version can't play, which was put aside.
@@ -63,7 +52,6 @@ public:
 	void letGo(int knob);
 
 	// ---- what the host does
-	using Assets = std::shared_ptr<deluge::vst::EmbeddedAssetArchive const>;
 	void hostLoads(std::string_view xml, Assets assets, juce::MemoryBlock const& state);
 	/// True if the set gets the state it came with, since this version can't play its sound.
 	bool saveAsItCame(juce::MemoryBlock& state) const;
@@ -128,9 +116,9 @@ private:
 
 	void timerCallback() override { tick(); }
 	[[nodiscard]] std::optional<Sound> now() const; ///< what plays, to come back to; none if this version can't play it
-	Error play(Sound const& sound, Assets const& assets = {});
+	Read play(Sound const& sound, Assets const& assets = {});
 	/// Loads it for its synth. The sound it replaces is that synth's last, and any other that plays stays under its tab.
-	Error replaceWith(Sound const& sound, Event::Kind how, Assets const& assets = {});
+	Read replaceWith(Sound const& sound, Event::Kind how, Assets const& assets = {});
 	void playSilence(Unplayable&& sound);
 	void putAside();
 	void say(Event event);
@@ -139,7 +127,7 @@ private:
 	[[nodiscard]] std::string stateText() const;
 	void letOthersGo(Sound const& before);
 
-	deluge::vst::SynthProcessor& plugin_;
+	Plugin& plugin_;
 	Knobs& knobs_;
 	Asked& asked_;
 	mutable std::recursive_mutex mutex_;

@@ -1,0 +1,58 @@
+# What all plugins with the board's engine in a host share (globals.py), and why it may be: the name, two blanks, the reason.
+
+# Written once, before any sound is made: makeSharedTables() in plugins/deluq/board/Playing.cpp
+bass303_k  a 303's table of pots to coefficients
+paramNeutralValues  worked out as the firmware starts
+paramRanges  the same
+
+# Written before main() and read after it
+per_plugin::(anonymous namespace)::kinds()::some  what a set holds
+guard variable for per_plugin::(anonymous namespace)::kinds()::some  the same
+hosted::Rxl::kTables  constant, but worked out as the program starts
+
+# Null, as nothing here makes one: what the firmware notes down of a preset that it saves from a clip
+PresetSaveValues::active
+
+# Tables that nothing writes; the firmware only doesn't say const
+chordTypeNoteCount
+chordTypeSemitoneOffsets
+deluge::dsp::SineOsc::sineWaveDiff
+deluge::dsp::analogSawTables
+deluge::dsp::analogSquareTables
+deluge::dsp::filter::filterMap
+deluge::dsp::filter::routeMap
+deluge::dsp::sawTables
+deluge::dsp::squareTables
+expressionParamNames
+kCommitShort
+kFirmwareVersionString
+kFirmwareVersionStringShort
+presetReverbNames
+
+# Counters, atomic here (patch 2), and the switch of a test that this build hasn't
+hosted::Slot::made_  a number for each slot; only that they differ counts
+hosted::Slot::refused_  counts for tests
+hosted::Slot::timesOutOfMemory_  the same
+hosted::Slot::unread_  the same
+hosted::Slot::lack_  only NoMemoryForTest writes it
+
+# Written only by what this build never calls: editing and saving on a Deluge, samples, physical voices. Each has to become one a plugin
+# before the build does such a thing
+MultisampleRange::auditionRange_  listening to a sample in its menu
+MultisampleRange::auditionSlotIndex_  the same
+Output::CreatedRoutePolarity::active_scope  an edit that makes a route in every clip
+Output::SongWrite::replaying_  a track's values written to its other clips
+PresetSaveValues::active  saving a preset
+physicalPartPool()::pool  the physical voices
+guard variable for physicalPartPool()::pool  the same
+
+# The song's HAZE and the lists of songs on the card: DeluQ's, and no part of a synth
+hosted::haze::(anonymous namespace)::now
+hosted::song_file::asksBeforeLoad
+hosted::song_file::drumsForALook
+hosted::song_file::saved
+hosted::unplayable::(anonymous namespace)::firstPath
+hosted::unplayable::(anonymous namespace)::firstWhy
+hosted::unplayable::(anonymous namespace)::numSeen
+hosted::unplayable::(anonymous namespace)::seen
+hosted::unplayable::(anonymous namespace)::total
