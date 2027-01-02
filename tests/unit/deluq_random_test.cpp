@@ -279,7 +279,7 @@ TEST_CASE("DeluQ: a wild session ends in silence, and saves what it plays", "[de
 			}
 			editor->window().refresh();
 			model.tick();
-			plugin.drainRetiredSnapshotsForUi();
+			firmware(plugin).drainRetiredSnapshotsForUi();
 			std::this_thread::sleep_for(std::chrono::microseconds(dice(2000)));
 		}
 		editor.reset();
