@@ -79,6 +79,7 @@ jobs:
       - name: Configure
         run: cmake --preset linux-board-engine
       - name: Build
+        id: build
         run: |
           status=0
           cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 trial_host board_engine_test engine_time -- -k 0 >build.log 2>&1 || status=$?
@@ -97,12 +98,15 @@ jobs:
           path: .ccache
           key: ccache-engine-board-${{ github.run_id }}-${{ github.run_attempt }}
       - name: No memory on the audio thread, copies at once, refusals
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: build/linux-board-engine/plugins/deluq/board/board_engine_test
       - name: No globals that change but those known
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           nm -C --defined-only build/linux-board-engine/engine/board/libBoardEngine.a | grep -E '^[0-9a-f]+ [DdBbSsGgCcu] ' | cut -d' ' -f2- | sort | uniq -c
           echo; nm -C --defined-only build/linux-board-engine/engine/board/hosted/libFm18pEngine.a | grep -E '^[0-9a-f]+ [DdBbSsGgCcu] ' | cut -d' ' -f2- | sort | uniq -c
       - name: Play
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           plugin=$(find build/linux-board-engine/plugins/deluq/board -name DeluqBoardForTests.vst3 -type d | head -1)
           python3 tests/board/sounds.py sounds 303
@@ -111,12 +115,14 @@ jobs:
             xvfb-run -a tests/board/play_plugin.sh build/linux-board-engine/plugins/deluq/board/trial_host "$plugin" "$plugin" sounds plugin "$(basename "$sound" .preset)"
           done
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           name: played-by-plugin
           path: plugin
 
   compare:
     needs: [plugin, board]
+    if: ${{ !cancelled() && needs.board.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

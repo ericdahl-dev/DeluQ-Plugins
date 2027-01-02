@@ -114,6 +114,9 @@ void noMemoryOnTheAudioThread() {
 				player.knobs.values[size_t(knob)] = float(i % 5) / 4;
 				player.knobs.set[size_t(knob)] = i % 2 == 0;
 			}
+			if (player.peak() < 0.01f) {
+				std::printf("      silent: preset %zu at %.0f Hz, the change %zu, peak %f\n", i % sounds.size(), rate, i, player.peak());
+			}
 			least = std::min(least, player.peak());
 		}
 		player.engine->release();
@@ -137,7 +140,8 @@ void copiesAtOnce() {
 	}
 	int same = 0;
 	for (size_t i = 0; i < together.size(); i++) {
-		same += together[i] == alone(sounds[i % sounds.size()], int(i)) ? 1 : 0;
+		bool const sounding = !together[i].empty() && std::ranges::max(together[i]) > 0.01f; // silence is the same too
+		same += sounding && together[i] == alone(sounds[i % sounds.size()], int(i)) ? 1 : 0;
 	}
 	check(same == int(together.size()), std::to_string(same) + " of " + std::to_string(together.size()) + " copies at once play what each plays alone");
 }

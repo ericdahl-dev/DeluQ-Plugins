@@ -5,6 +5,7 @@
 #include "modulation/patch/patch_cable_set.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
+#include "util/functions.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -16,10 +17,11 @@ namespace {
 constexpr size_t kMost = 64;
 static_assert(kMost <= SSI_TX_BUFFER_NUM_SAMPLES);
 
-// A 303 works out the table that all of them share when the first is made. Two at once would both write it
+// What the firmware works out as it starts, and the table that all 303s share, which the first one made writes: two at once would both
 void makeSharedTables() {
 	static std::once_flag once;
 	std::call_once(once, [] {
+		functionsInit();
 		hosted::Slot slot;
 		slot.set(hosted::Kind::BASS_303);
 	});
