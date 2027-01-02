@@ -167,7 +167,7 @@ def main(arguments):
     found = compare(arguments[0])
     if len(arguments) == 3:
         with open(arguments[2], "w", encoding="utf-8") as out:
-            out.write(ABOUT.format(commit=os.environ.get("NEWER", "?")) + "\n".join(found) + "\n")
+            out.write(ABOUT.format(commit=os.environ.get("ORIGIN", "?")) + "\n".join(found) + "\n")
     known = [line for line in read_lines(arguments[1]) if not line.startswith("#")]
     used = users(found)
     print(f"### Settings that the plugin ignores without a word\n\n{len(found)}, in tests/board/ignored.txt. ", end="")

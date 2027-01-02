@@ -14,6 +14,8 @@ Nothing is scaled or moved to fit. These are the two differences between the fil
   that here: both engines end a sound with its volume, which leaves at least 4 bits at 0, and times 16 that is 8. The plugin gives
   a host floats, which hold 24 bits. So no rounding is done: a board's sample is its 24 bits with 8 zeros after them, and a
   plugin's sample with anything else in those 8 counts as a difference.
+- The top of the scale: a sound that is too loud stops there in both. A float says 1 for it, which trial_host writes as 0x7FFFFFFF, and
+  the most that 24 bits hold is 0x7FFFFF00. Those two are the same. (At the bottom both are -1.)
 There is no gain between them: both are the track's sound times 16 (kDelugeSynthOutputScale in common/denormal_guard.h,
 kGainDoublings in DeluQ's track_tap.cpp).
 
@@ -31,6 +33,7 @@ from dataclasses import dataclass
 
 SAME, LAST_BIT, DIFFERS, BROKEN = 0, 1, 2, 3
 RATE = 44100
+TOP_OF_PLUGIN, TOP_OF_BOARD = 0x7FFFFFFF, 0x7FFFFF00
 QUIETEST = 2**31 // 1000  # -60 dBFS: a render whose peak is under this is silent
 FURTHEST = 128  # samples to look for a shift in, each way
 
@@ -106,7 +109,7 @@ def judge(plugin, board, latency, frames):
     power = sum(word * word for word in board)
     worst = total = 0
     for i, (word, other) in enumerate(zip(plugin, board)):
-        if word == other:
+        if word == other or (word == TOP_OF_PLUGIN and other == TOP_OF_BOARD):
             continue
         off = word - other
         if result.differing == 0:

@@ -1,9 +1,9 @@
 # Plays the same sounds (tests/board/sounds.py) in two places and compares the samples (tests/board/report.py): the built DeluQ.vst3, played
 # by a small host, and the board's own build of DeluQ, cross-built for 32-bit ARM and run under qemu-user, which renders a song with the sound
 # on its track. Sounds of the Deluge's own synths, which DeluQ.vst3 hasn't, go through deluge-vst's DelugeSynth.vst3 from the same engine.
-# DeluQ is built at two commits: the one that engine/hosted came from, and a later one. What differs from the first comes from
-# the older engine around the synths; what differs from the second only is newer in DeluQ. A difference isn't a fault: the job fails when one
-# is not as tests/board/expected.txt has it. It leaves a new expected.txt among its artifacts.
+# DeluQ is built at the commit that engine/hosted came from, so what differs comes from the older engine around the synths. Once DeluQ has
+# moved on, a later commit can be compared too: another entry of the matrix below, and its name in SIDES of report.py. A difference isn't a
+# fault: the job fails when one is not as tests/board/expected.txt has it. It leaves a new expected.txt among its artifacts.
 name: compare with the board
 
 on:
@@ -22,8 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ORIGIN: 03f5b16a4a21397f00f7dad0d707fae1d983d66b
-  NEWER: 69470ff0be1de68865eec09270593dc7d4aa4e4f
+  ORIGIN: 69470ff0be1de68865eec09270593dc7d4aa4e4f
 
 jobs:
   scripts:
@@ -85,9 +84,7 @@ jobs:
       matrix:
         include:
           - name: origin # where the plugin's engine/hosted came from
-            commit: 03f5b16a4a21397f00f7dad0d707fae1d983d66b # as ORIGIN above, which a matrix can't read
-          - name: newer # DeluQ's master on January 1, 2027
-            commit: 69470ff0be1de68865eec09270593dc7d4aa4e4f # as NEWER
+            commit: 69470ff0be1de68865eec09270593dc7d4aa4e4f # as ORIGIN above, which a matrix can't read
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -185,7 +182,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ericdahl-dev/DeluQ
-          ref: ${{ env.NEWER }}
+          ref: ${{ env.ORIGIN }}
           path: deluq
           sparse-checkout: |
             deluge/src/deluge
@@ -200,7 +197,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          python3 tests/board/report.py renders/played-by-plugin renders/played-by-board-origin renders/played-by-board-newer \
+          python3 tests/board/report.py renders/played-by-plugin renders/played-by-board-origin \
             tests/board/expected.txt expected.txt >table.md || status=$?
           cat table.md
           head -c 1000000 table.md >>"$GITHUB_STEP_SUMMARY"

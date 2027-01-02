@@ -26,7 +26,7 @@ LATENCY = 64
 
 
 def as_float(value):
-    return int(struct.unpack("f", struct.pack("f", value))[0])
+    return min(int(struct.unpack("f", struct.pack("f", value))[0]), 2**31 - 1)
 
 
 def sound(frames=3000, level=0.5):
@@ -99,6 +99,20 @@ class Compare(Files):
         status, text = self.run_compare(self.plugin(higher), self.board(board))
         self.assertEqual(status, compare.DIFFERS, text)
         self.assertIn("1, from 77 ", text)
+
+    def test_the_top_of_the_scale_is_the_same_in_24_bits_and_as_a_float(self):
+        top = 2**31 - 1
+        board, plugin = sound(), sound()
+        board[50] = plugin[50] = (top, 0)  # 24 bits of it are 0x7FFFFF, and a float is 1
+        status, text = self.run_compare(self.plugin(plugin), self.board(board))
+        self.assertEqual(status, compare.SAME, text)
+        for other in (top - 1023, top - 511):  # not at the top on one side: the next float down, and the next but one
+            plugin[50] = (other, 0)
+            status, text = self.run_compare(self.plugin(plugin), self.board(board))
+            self.assertEqual(status, compare.DIFFERS if other < top - 511 else compare.LAST_BIT, text)
+        board[50], plugin[50] = (top - 511, 0), (top, 0)
+        status, text = self.run_compare(self.plugin(plugin), self.board(board))
+        self.assertEqual(status, compare.DIFFERS, text)
 
     def test_a_shift_by_one_is_seen_and_named(self):
         good = sound()
@@ -193,6 +207,27 @@ class Around(unittest.TestCase):
         self.assertEqual(len(set(around_it)), len(around_it))
 
 
+class DrumSettings(unittest.TestCase):
+    def test_a_record_keeps_the_presets_own_values_and_ends_with_the_four(self):
+        made = {one.name: one.preset for one in sounds.drum_settings()}
+        for name, base, *values in sounds.DRUM_SETTINGS:
+            old, new = (
+                bytes.fromhex(ET.fromstring(text).get("hostedRecord"))
+                for text in (sounds.read(os.path.join(sounds.PRESETS, f"{base}.XML")), made[f"drum-{name}"])
+            )
+            self.assertEqual((new[:5], len(new)), (b"DRUM\x03", 28), name)
+            self.assertEqual(new[5 : len(old)], old[5:], name)
+            self.assertEqual(list(new[24:]), values, name)
+            self.assertNotEqual(tuple(values), sounds.DRUM_PLAIN, name)
+
+    def test_each_of_the_four_is_changed_alone(self):
+        alone = {
+            tuple(value != plain for value, plain in zip(values, sounds.DRUM_PLAIN)) for _, _, *values in sounds.DRUM_SETTINGS
+        }
+        for one in range(4):
+            self.assertIn(tuple(index == one for index in range(4)), alone)
+
+
 class Ignored(unittest.TestCase):
     def test_finds_tags_with_what_they_are_inside_of(self):
         text = """
@@ -221,14 +256,18 @@ bool A::read(Reader& reader, char const* tagName) {
 
 
 class Report(Files):
-    """Two sounds: one that is the same on both sides, and one that isn't on the newer board's."""
+    """Two sounds: one that is the same as on both boards, and one that isn't on the newer."""
 
     def setUp(self):
         super().setUp()
         for folder in ("p", "origin", "newer"):
             os.mkdir(self.path(folder))
         some = [sounds.Sound(name=name, title="t", preset="") for name in ("GOOD", "OTHER")]
-        for patch in (unittest.mock.patch.object(sounds, "all_sounds", lambda: some), unittest.mock.patch.object(report, "FRAMES", 3000)):
+        for patch in (
+            unittest.mock.patch.object(sounds, "all_sounds", lambda: some),
+            unittest.mock.patch.object(report, "FRAMES", 3000),
+            unittest.mock.patch.object(report, "SIDES", ("origin", "newer")),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         good = sound()
@@ -246,6 +285,20 @@ class Report(Files):
         with contextlib.redirect_stdout(out):
             status = report.main([self.path("p"), self.path("origin"), self.path("newer"), self.path("expected.txt"), *more])
         return status, out.getvalue()
+
+    def test_one_board_alone_can_be_compared(self):
+        for name in ("GOOD", "OTHER"):
+            with open(self.path(f"origin/{name}.itself"), "w", encoding="utf-8") as out:
+                out.write("again 0 -inf -inf\n")
+        with unittest.mock.patch.object(report, "SIDES", ("origin",)), contextlib.redirect_stdout(io.StringIO()) as out:
+            arguments = [self.path("p"), self.path("origin"), self.path("expected.txt")]
+            self.assertEqual(report.main([*arguments, self.path("new.txt")]), 1)
+            os.rename(self.path("new.txt"), self.path("expected.txt"))
+            self.assertEqual(report.main(arguments), 0)
+            self.assertRaises(SystemExit, report.main, arguments[:2])
+        self.assertIn("All as in expected.txt", out.getvalue())
+        self.assertEqual([line.split()[:3] for line in report.read_log(self.path("expected.txt")).splitlines() if line[0] != "#"],
+                         [["GOOD", "origin", "same"], ["OTHER", "origin", "same"]])
 
     def test_a_known_difference_passes_and_a_change_of_it_does_not(self):
         for side in ("origin", "newer"):

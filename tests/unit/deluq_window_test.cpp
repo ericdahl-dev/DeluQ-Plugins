@@ -892,7 +892,7 @@ TEST_CASE("DeluQ window: a screen reader hears what each state is", "[deluq][win
 	CHECK(heard(0).endsWith("; preset's own"));
 	shop.turnTo(0, .3f);
 	CHECK(heard(0).endsWith("; set"));
-	CHECK(heard(3).endsWith("; not in use, no effect"));
+	CHECK(heard(3).endsWith("; not in use, contour 0"));
 	auto const handler = shop.control(0).createAccessibilityHandler();
 	CHECK(handler->getRole() == juce::AccessibilityRole::slider);
 	handler->getValueInterface()->setValue(.6);
