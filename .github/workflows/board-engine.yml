@@ -19,6 +19,8 @@ on:
       - tests/board/**
       - tests/board_engine/**
       - tests/board_synth/**
+      - plugins/deluq/deluge_screens/SoundPage.*
+      - plugins/deluq/deluge_screens/ui/**
       - tests/trial_host/**
       - .github/workflows/board-engine.yml
       - .github/workflows/play-board.yml
@@ -115,7 +117,7 @@ jobs:
         id: build
         run: |
           status=0
-          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 DelugeSynthBoardForTests_VST3 trial_host board_engine_test engine_time -- -k 0 >build.log 2>&1 || status=$?
+          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 DelugeSynthBoardForTests_VST3 trial_host board_engine_test board_page_test engine_time -- -k 0 >build.log 2>&1 || status=$?
           grep -E 'error|undefined reference|FAILED|multiple definition' build.log | sort | uniq -c | sort -rn | head -150 || true
           tail -5 build.log
           exit "$status"
@@ -132,7 +134,21 @@ jobs:
           key: ccache-engine-board-${{ github.run_id }}-${{ github.run_attempt }}
       - name: No memory on the audio thread, copies at once, refusals
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: build/linux-board-engine/plugins/deluq/board/board_engine_test
+        run: build/linux-board-engine/plugins/deluq/board/board_engine_test tests/board/saved.preset
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: saved-preset
+          path: saved.preset
+          if-no-files-found: ignore
+      - name: The page for a plain sound, its pictures and a WAV
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: xvfb-run -a "$(find build/linux-board-engine/plugins/deluq/board -name board_page_test -type f)" page
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: page-pictures-and-wav
+          path: page
       - name: No variables that plugins share but those known
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |

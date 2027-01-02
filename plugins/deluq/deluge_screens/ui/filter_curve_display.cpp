@@ -98,7 +98,7 @@ float FilterCurveDisplay::hzToFreqNorm(float hz) noexcept {
 	return std::clamp((std::log10(clamped) - kLogMinHz) / (kLogMaxHz - kLogMinHz), 0.0f, 1.0f);
 }
 
-float FilterCurveDisplay::computeSingleFilterMagnitudeDb(FilterMode mode, float cutoff01, float res01, float morph01,
+float FilterCurveDisplay::computeSingleFilterMagnitudeDb(CurveMode mode, float cutoff01, float res01, float morph01,
                                                         float freqHz, bool isHpfSlot) noexcept {
 	const float f = std::max(1.0f, freqHz);
 	const float fc = freqNormToHz(cutoff01);
@@ -109,29 +109,30 @@ float FilterCurveDisplay::computeSingleFilterMagnitudeDb(FilterMode mode, float 
 	// Q / resonance peaking factor
 	const float q = 0.707f + r * 7.5f;
 
-	switch (mode) {
-	case FilterMode::OFF:
+	switch (mode.value) {
+	case CurveMode::OFF:
 		return 0.0f;
 
-	case FilterMode::TRANSISTOR_12DB: {
+	case CurveMode::LPG: // a low pass too, with a level of its own
+	case CurveMode::TRANSISTOR_12DB: {
 		// 2-pole lowpass magnitude: 1 / sqrt((1 - w^2)^2 + (w/Q)^2)
 		const float w2 = ratio * ratio;
 		const float denom = std::sqrt((1.0f - w2) * (1.0f - w2) + (ratio / q) * (ratio / q));
 		return std::clamp(gainToDb(1.0f / std::max(1e-4f, denom)), -60.0f, kMaxDb);
 	}
 
-	case FilterMode::TRANSISTOR_24DB:
-	case FilterMode::TRANSISTOR_24DB_DRIVE: {
+	case CurveMode::TRANSISTOR_24DB:
+	case CurveMode::TRANSISTOR_24DB_DRIVE: {
 		// 4-pole ladder lowpass with resonance peak near cutoff and slight drive mid lift
 		const float w2 = ratio * ratio;
 		const float singlePoleDenom = std::sqrt(1.0f + w2);
 		const float slope4 = 1.0f / (singlePoleDenom * singlePoleDenom * singlePoleDenom * singlePoleDenom);
 		const float resPeak = 1.0f + r * 3.8f * std::exp(-std::pow(std::log2(std::max(0.05f, ratio)), 2.0f) * 3.2f);
-		const float driveGain = (mode == FilterMode::TRANSISTOR_24DB_DRIVE) ? (1.0f + morph * 0.45f) : 1.0f;
+		const float driveGain = (mode == CurveMode::TRANSISTOR_24DB_DRIVE) ? (1.0f + morph * 0.45f) : 1.0f;
 		return std::clamp(gainToDb(slope4 * resPeak * driveGain), -72.0f, kMaxDb);
 	}
 
-	case FilterMode::HPLADDER: {
+	case CurveMode::HPLADDER: {
 		// 2-to-4 pole highpass ladder with resonance peak
 		const float invRatio = 1.0f / std::max(1e-4f, ratio);
 		const float w2 = invRatio * invRatio;
@@ -140,7 +141,7 @@ float FilterCurveDisplay::computeSingleFilterMagnitudeDb(FilterMode mode, float 
 		return std::clamp(gainToDb(pass), -48.0f, kMaxDb);
 	}
 
-	case FilterMode::SVF_BAND: {
+	case CurveMode::SVF_BAND: {
 		// SVF morphs LP -> BP -> HP in LPF slot, or HP -> BP -> LP in HPF slot (svf.cpp:60-73, filter_set.cpp:185).
 		// At neutral morph == 0, show bandpass; morphing sweeps smoothly toward HP (LPF slot) or LP (HPF slot).
 		const float w2 = ratio * ratio;
@@ -153,7 +154,7 @@ float FilterCurveDisplay::computeSingleFilterMagnitudeDb(FilterMode mode, float 
 		return std::clamp(gainToDb(resp), -48.0f, kMaxDb);
 	}
 
-	case FilterMode::SVF_NOTCH: {
+	case CurveMode::SVF_NOTCH: {
 		// Notch (band-reject) with morph toward LP/HP (filter_set.cpp:185, svf.cpp:75)
 		const float effMorph = isHpfSlot ? (1.0f - morph) : morph;
 		const float w2 = ratio * ratio;
@@ -169,8 +170,8 @@ float FilterCurveDisplay::computeSingleFilterMagnitudeDb(FilterMode mode, float 
 }
 
 float FilterCurveDisplay::computeMagnitudeDb(const Params& params, float freqHz) noexcept {
-	const bool lpfOn = (params.lpfMode != FilterMode::OFF);
-	const bool hpfOn = (params.hpfMode != FilterMode::OFF);
+	const bool lpfOn = (params.lpfMode != CurveMode::OFF);
+	const bool hpfOn = (params.hpfMode != CurveMode::OFF);
 	if (!lpfOn && !hpfOn) {
 		return 0.0f;
 	}
@@ -182,12 +183,12 @@ float FilterCurveDisplay::computeMagnitudeDb(const Params& params, float freqHz)
 	                                                           params.hpfMorph01, freqHz, true)
 	                          : 0.0f;
 
-	switch (params.route) {
-	case FilterRoute::HIGH_TO_LOW:
-	case FilterRoute::LOW_TO_HIGH:
+	switch (params.route.value) {
+	case CurveRoute::HIGH_TO_LOW:
+	case CurveRoute::LOW_TO_HIGH:
 		return std::clamp(lpfDb + hpfDb, -72.0f, kMaxDb);
 
-	case FilterRoute::PARALLEL: {
+	case CurveRoute::PARALLEL: {
 		// FilterSet::renderLong sums both parallel paths (0.5x weighting for normalized plot)
 		const float gL = lpfOn ? dbToGain(lpfDb) : 0.0f;
 		const float gH = hpfOn ? dbToGain(hpfDb) : 0.0f;
@@ -285,14 +286,14 @@ void FilterCurveDisplay::paint(juce::Graphics& g) {
 	g.drawLine(area.getX(), y0Db, area.getRight(), y0Db, 1.0f);
 
 	// Optional modulation excursion shading around cutoffs
-	if (std::abs(params_.lpfModExcursion01) > 0.01f && params_.lpfMode != FilterMode::OFF) {
+	if (std::abs(params_.lpfModExcursion01) > 0.01f && params_.lpfMode != CurveMode::OFF) {
 		const float x0 = hzToX(freqNormToHz(params_.lpfFreq01), area);
 		const float x1 = hzToX(freqNormToHz(params_.lpfFreq01 + params_.lpfModExcursion01), area);
 		g.setColour(Theme::colour(Theme::kPadCyan).withAlpha(0.14f));
 		g.fillRect(juce::Rectangle<float>::leftTopRightBottom(std::min(x0, x1), area.getY(),
 		                                                      std::max(x0, x1), area.getBottom()));
 	}
-	if (std::abs(params_.hpfModExcursion01) > 0.01f && params_.hpfMode != FilterMode::OFF) {
+	if (std::abs(params_.hpfModExcursion01) > 0.01f && params_.hpfMode != CurveMode::OFF) {
 		const float x0 = hzToX(freqNormToHz(params_.hpfFreq01), area);
 		const float x1 = hzToX(freqNormToHz(params_.hpfFreq01 + params_.hpfModExcursion01), area);
 		g.setColour(Theme::colour(Theme::kPadMagenta).withAlpha(0.14f));
@@ -326,7 +327,7 @@ void FilterCurveDisplay::paint(juce::Graphics& g) {
 	fillPath.lineTo(area.getRight(), area.getBottom());
 	fillPath.closeSubPath();
 
-	const bool bothOff = (params_.lpfMode == FilterMode::OFF && params_.hpfMode == FilterMode::OFF);
+	const bool bothOff = (params_.lpfMode == CurveMode::OFF && params_.hpfMode == CurveMode::OFF);
 	const juce::Colour lineCol = bothOff ? Theme::colour(Theme::kTextMuted) : Theme::colour(Theme::kPadCyan);
 	g.setColour(lineCol.withAlpha(0.13f));
 	g.fillPath(fillPath);
@@ -345,11 +346,11 @@ void FilterCurveDisplay::paint(juce::Graphics& g) {
 		g.drawEllipse(pt.x - r, pt.y - r, r * 2.0f, r * 2.0f, 1.3f);
 	};
 
-	if (params_.hpfMode != FilterMode::OFF) {
+	if (params_.hpfMode != CurveMode::OFF) {
 		drawHandle(computeHpfHandlePos(area), Theme::colour(Theme::kPadMagenta),
 		           activeHandle_ == DragHandle::Hpf);
 	}
-	if (params_.lpfMode != FilterMode::OFF) {
+	if (params_.lpfMode != CurveMode::OFF) {
 		drawHandle(computeLpfHandlePos(area), Theme::colour(Theme::kPadCyan),
 		           activeHandle_ == DragHandle::Lpf);
 	}
@@ -357,8 +358,8 @@ void FilterCurveDisplay::paint(juce::Graphics& g) {
 
 void FilterCurveDisplay::mouseDown(const juce::MouseEvent& e) {
 	const auto area = plotArea();
-	const bool lpfOn = (params_.lpfMode != FilterMode::OFF);
-	const bool hpfOn = (params_.hpfMode != FilterMode::OFF);
+	const bool lpfOn = (params_.lpfMode != CurveMode::OFF);
+	const bool hpfOn = (params_.hpfMode != CurveMode::OFF);
 	if (!lpfOn && !hpfOn) {
 		return;
 	}

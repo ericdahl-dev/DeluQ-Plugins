@@ -298,7 +298,7 @@ void DelugeKnob::resized() {
 void DelugeKnob::mouseDown(const juce::MouseEvent& e) {
 	const int hit = hitTestSlotBadge(e.position);
 	if (hit >= 0 && hit < static_cast<int>(modSlots_.size())) {
-		const PatchSource src = modSlots_[static_cast<std::size_t>(hit)].source;
+		const ModSource src = modSlots_[static_cast<std::size_t>(hit)].source;
 		if (e.mods.isRightButtonDown() || e.mods.isAltDown()) {
 			if (onModRemove) {
 				onModRemove(src);
@@ -336,7 +336,7 @@ void DelugeKnob::mouseUp(const juce::MouseEvent& e) {
 	Component::mouseUp(e);
 }
 
-bool DelugeKnob::parseModSourceDrag(const juce::var& description, PatchSource& outSource) noexcept {
+bool DelugeKnob::parseModSourceDrag(const juce::var& description, ModSource& outSource) noexcept {
 	if (!description.isString()) {
 		return false;
 	}
@@ -347,23 +347,23 @@ bool DelugeKnob::parseModSourceDrag(const juce::var& description, PatchSource& o
 	const juce::String tail = s.fromFirstOccurrenceOf(kModSourceDragPrefix, false, false);
 	char* endPtr = nullptr;
 	const long parsed = std::strtol(tail.toRawUTF8(), &endPtr, 10);
-	if (endPtr == tail.toRawUTF8() || parsed < 0 || parsed >= kNumPatchSources) {
+	if (endPtr == tail.toRawUTF8() || parsed < 0 || parsed >= ModSource::kCount) {
 		return false;
 	}
-	outSource = static_cast<PatchSource>(parsed);
+	outSource = static_cast<names::Source>(parsed);
 	return true;
 }
 
 bool DelugeKnob::isInterestedInDragSource(const SourceDetails& dragSourceDetails) {
-	PatchSource src = PatchSource::NONE;
+	ModSource src = names::NONE;
 	return parseModSourceDrag(dragSourceDetails.description, src);
 }
 
 void DelugeKnob::itemDragEnter(const SourceDetails& dragSourceDetails) {
-	PatchSource src = PatchSource::NONE;
+	ModSource src = names::NONE;
 	if (!parseModSourceDrag(dragSourceDetails.description, src)) {
 		dropHover_ = DropHoverState::None;
-		hoverSource_ = PatchSource::NONE;
+		hoverSource_ = names::NONE;
 		repaint();
 		return;
 	}
@@ -375,15 +375,15 @@ void DelugeKnob::itemDragEnter(const SourceDetails& dragSourceDetails) {
 
 void DelugeKnob::itemDragExit(const SourceDetails& /*dragSourceDetails*/) {
 	dropHover_ = DropHoverState::None;
-	hoverSource_ = PatchSource::NONE;
+	hoverSource_ = names::NONE;
 	repaint();
 }
 
 void DelugeKnob::itemDropped(const SourceDetails& dragSourceDetails) {
-	PatchSource src = PatchSource::NONE;
+	ModSource src = names::NONE;
 	const bool ok = parseModSourceDrag(dragSourceDetails.description, src);
 	dropHover_ = DropHoverState::None;
-	hoverSource_ = PatchSource::NONE;
+	hoverSource_ = names::NONE;
 	repaint();
 
 	if (!ok || dimmedUnavailable_) {

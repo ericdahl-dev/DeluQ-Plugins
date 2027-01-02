@@ -54,11 +54,8 @@ SynthMainView.h includes plugins/deluq/firmware13/Firmware13.h
 param_group_panel.h includes common/param_bridge.h
 ui/arp_pattern_display.h includes definitions_cxx.hpp
 ui/arp_pattern_display.h includes modulation/arpeggiator.h
-ui/deluge_knob.h includes definitions_cxx.hpp
-ui/deluge_theme.h includes definitions_cxx.hpp
 ui/dx7_algo_scope.cpp includes dsp/dx/fm_core.h
 ui/dx7_algo_scope.h includes definitions_cxx.hpp
-ui/filter_curve_display.h includes model/mod_controllable/filters/filter_config.h
 ui/fx_visualizers.h includes model/mod_controllable/filters/filter_config.h
 ui/lfo_graph.cpp includes util/lookuptables/lookuptables.h
 ui/lfo_graph.cpp includes util/waves.h

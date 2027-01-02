@@ -1,6 +1,6 @@
 #pragma once
 
-#include "definitions_cxx.hpp"
+#include "plugins/deluq/deluge_screens/ui/part_names.h"
 #include <array>
 #include <functional>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -12,7 +12,7 @@ namespace deluge::vst::ui {
 
 /// Massive-style modulation slot summary rendered as a colored ring arc + badge beneath DelugeKnob.
 struct ModSlotInfo {
-	PatchSource source{PatchSource::NONE};
+	ModSource source{names::NONE};
 	float depthSigned{0.0f}; // [-1.0, +1.0] normalized cable amount
 	bool bipolar{true};
 	bool usable{true};
@@ -52,14 +52,14 @@ public:
 	void setModSlots(const std::vector<ModSlotInfo>& slots);
 	[[nodiscard]] const std::vector<ModSlotInfo>& getModSlots() const noexcept { return modSlots_; }
 
-	/// Optional filter to validate whether a dragged PatchSource can patch to this knob.
-	std::function<bool(PatchSource)> canAcceptModSource;
+	/// Optional filter to validate whether a dragged source can patch to this knob.
+	std::function<bool(ModSource)> canAcceptModSource;
 	/// Fired when a ModSourcePill is dropped onto the knob (default depth e.g. +0.35f).
-	std::function<void(PatchSource)> onModDrop;
+	std::function<void(ModSource)> onModDrop;
 	/// Fired when user vertically drags one of the up-to-3 slot badges to edit cable depth [-1, +1].
-	std::function<void(PatchSource, float newDepthSigned)> onModDepthChange;
+	std::function<void(ModSource, float newDepthSigned)> onModDepthChange;
 	/// Fired when user right-clicks or Alt-clicks a slot badge to remove the cable.
-	std::function<void(PatchSource)> onModRemove;
+	std::function<void(ModSource)> onModRemove;
 
 	juce::Slider& slider() noexcept { return slider_; }
 	const juce::Slider& slider() const noexcept { return slider_; }
@@ -78,7 +78,7 @@ public:
 	void itemDragExit(const SourceDetails& dragSourceDetails) override;
 	void itemDropped(const SourceDetails& dragSourceDetails) override;
 
-	static bool parseModSourceDrag(const juce::var& description, PatchSource& outSource) noexcept;
+	static bool parseModSourceDrag(const juce::var& description, ModSource& outSource) noexcept;
 
 private:
 	enum class DropHoverState : uint8_t {
@@ -106,7 +106,7 @@ private:
 	float badgeRowH_{14.0f};
 
 	DropHoverState dropHover_{DropHoverState::None};
-	PatchSource hoverSource_{PatchSource::NONE};
+	ModSource hoverSource_{names::NONE};
 	int activeBadgeDragIndex_{-1};
 	float badgeDragStartY_{0.0f};
 	float badgeDragStartDepth_{0.0f};

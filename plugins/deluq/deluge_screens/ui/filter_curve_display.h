@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model/mod_controllable/filters/filter_config.h"
+#include "plugins/deluq/deluge_screens/ui/part_names.h"
 #include <functional>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -14,15 +14,15 @@ namespace deluge::vst::ui {
 class FilterCurveDisplay final : public juce::Component {
 public:
 	struct Params {
-		FilterMode lpfMode{FilterMode::TRANSISTOR_24DB};
+		CurveMode lpfMode{CurveMode::TRANSISTOR_24DB};
 		float lpfFreq01{0.65f};
 		float lpfRes01{0.10f};
 		float lpfMorph01{0.0f};
-		FilterMode hpfMode{FilterMode::HPLADDER};
+		CurveMode hpfMode{CurveMode::HPLADDER};
 		float hpfFreq01{0.0f};
 		float hpfRes01{0.0f};
 		float hpfMorph01{0.0f};
-		FilterRoute route{FilterRoute::HIGH_TO_LOW};
+		CurveRoute route{CurveRoute::HIGH_TO_LOW};
 		float lpfModExcursion01{0.0f}; // signed normalized [-1..1] modulation excursion preview
 		float hpfModExcursion01{0.0f};
 	};
@@ -48,7 +48,7 @@ public:
 
 	[[nodiscard]] static float freqNormToHz(float norm01) noexcept;
 	[[nodiscard]] static float hzToFreqNorm(float hz) noexcept;
-	[[nodiscard]] static float computeSingleFilterMagnitudeDb(FilterMode mode, float cutoff01, float res01,
+	[[nodiscard]] static float computeSingleFilterMagnitudeDb(CurveMode mode, float cutoff01, float res01,
 	                                                          float morph01, float freqHz, bool isHpfSlot) noexcept;
 	[[nodiscard]] static float computeMagnitudeDb(const Params& params, float freqHz) noexcept;
 

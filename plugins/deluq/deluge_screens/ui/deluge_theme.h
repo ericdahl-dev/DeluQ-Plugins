@@ -1,6 +1,6 @@
 #pragma once
 
-#include "definitions_cxx.hpp"
+#include "plugins/deluq/deluge_screens/ui/part_names.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -8,7 +8,7 @@
 
 namespace deluge::vst::ui::Theme {
 
-static_assert(kNumPatchSources == 15, "DelugeTheme expects exactly 15 PatchSources");
+static_assert(ModSource::kCount == 15, "DelugeTheme expects exactly 15 sources");
 
 // ============================================================================
 // Surfaces, Hardware Faceplate & Silkscreen Tokens
@@ -81,112 +81,112 @@ inline juce::Colour colour(juce::uint32 argb) noexcept {
 	return juce::Colour(argb);
 }
 
-[[nodiscard]] inline juce::Colour colourForPatchSource(PatchSource source) noexcept {
-	switch (source) {
-	case PatchSource::ENVELOPE_0:
-	case PatchSource::ENVELOPE_2:
+[[nodiscard]] inline juce::Colour colourForPatchSource(ModSource source) noexcept {
+	switch (source.value) {
+	case names::ENVELOPE_0:
+	case names::ENVELOPE_2:
 		return colour(kModEnvOdd);
-	case PatchSource::ENVELOPE_1:
-	case PatchSource::ENVELOPE_3:
+	case names::ENVELOPE_1:
+	case names::ENVELOPE_3:
 		return colour(kModEnvEven);
-	case PatchSource::LFO_GLOBAL_1:
-	case PatchSource::LFO_GLOBAL_2:
+	case names::LFO_GLOBAL_1:
+	case names::LFO_GLOBAL_2:
 		return colour(kModLfoGlobal);
-	case PatchSource::LFO_LOCAL_1:
-	case PatchSource::LFO_LOCAL_2:
+	case names::LFO_LOCAL_1:
+	case names::LFO_LOCAL_2:
 		return colour(kModLfoLocal);
-	case PatchSource::VELOCITY:
-	case PatchSource::NOTE:
-	case PatchSource::AFTERTOUCH:
-	case PatchSource::X:
-	case PatchSource::Y:
+	case names::VELOCITY:
+	case names::NOTE:
+	case names::AFTERTOUCH:
+	case names::X:
+	case names::Y:
 		return colour(kModPerfAmber);
-	case PatchSource::SIDECHAIN:
-	case PatchSource::RANDOM:
+	case names::SIDECHAIN:
+	case names::RANDOM:
 		return colour(kModUtilMag);
-	case PatchSource::NONE:
-	case PatchSource::SOON:
-	case PatchSource::NOT_AVAILABLE:
+	case names::NONE:
+	case names::SOON:
+	case names::NOT_AVAILABLE:
 		return colour(kTextMuted);
 	}
 	return colour(kTextMuted);
 }
 
-[[nodiscard]] inline const char* shortLabelForPatchSource(PatchSource source) noexcept {
-	switch (source) {
-	case PatchSource::LFO_GLOBAL_1:
+[[nodiscard]] inline const char* shortLabelForPatchSource(ModSource source) noexcept {
+	switch (source.value) {
+	case names::LFO_GLOBAL_1:
 		return "L1";
-	case PatchSource::LFO_GLOBAL_2:
+	case names::LFO_GLOBAL_2:
 		return "L3";
-	case PatchSource::SIDECHAIN:
+	case names::SIDECHAIN:
 		return "SC";
-	case PatchSource::ENVELOPE_0:
+	case names::ENVELOPE_0:
 		return "E1";
-	case PatchSource::ENVELOPE_1:
+	case names::ENVELOPE_1:
 		return "E2";
-	case PatchSource::ENVELOPE_2:
+	case names::ENVELOPE_2:
 		return "E3";
-	case PatchSource::ENVELOPE_3:
+	case names::ENVELOPE_3:
 		return "E4";
-	case PatchSource::LFO_LOCAL_1:
+	case names::LFO_LOCAL_1:
 		return "L2";
-	case PatchSource::LFO_LOCAL_2:
+	case names::LFO_LOCAL_2:
 		return "L4";
-	case PatchSource::X:
+	case names::X:
 		return "X";
-	case PatchSource::Y:
+	case names::Y:
 		return "Y";
-	case PatchSource::AFTERTOUCH:
+	case names::AFTERTOUCH:
 		return "AT";
-	case PatchSource::VELOCITY:
+	case names::VELOCITY:
 		return "VL";
-	case PatchSource::NOTE:
+	case names::NOTE:
 		return "NT";
-	case PatchSource::RANDOM:
+	case names::RANDOM:
 		return "RN";
-	case PatchSource::NONE:
-	case PatchSource::SOON:
-	case PatchSource::NOT_AVAILABLE:
+	case names::NONE:
+	case names::SOON:
+	case names::NOT_AVAILABLE:
 		return "--";
 	}
 	return "--";
 }
 
-[[nodiscard]] inline const char* pillNameForPatchSource(PatchSource source) noexcept {
-	switch (source) {
-	case PatchSource::LFO_GLOBAL_1:
+[[nodiscard]] inline const char* pillNameForPatchSource(ModSource source) noexcept {
+	switch (source.value) {
+	case names::LFO_GLOBAL_1:
 		return "LFO1";
-	case PatchSource::LFO_GLOBAL_2:
+	case names::LFO_GLOBAL_2:
 		return "LFO3";
-	case PatchSource::SIDECHAIN:
+	case names::SIDECHAIN:
 		return "SC";
-	case PatchSource::ENVELOPE_0:
+	case names::ENVELOPE_0:
 		return "ENV1";
-	case PatchSource::ENVELOPE_1:
+	case names::ENVELOPE_1:
 		return "ENV2";
-	case PatchSource::ENVELOPE_2:
+	case names::ENVELOPE_2:
 		return "ENV3";
-	case PatchSource::ENVELOPE_3:
+	case names::ENVELOPE_3:
 		return "ENV4";
-	case PatchSource::LFO_LOCAL_1:
+	case names::LFO_LOCAL_1:
 		return "LFO2";
-	case PatchSource::LFO_LOCAL_2:
+	case names::LFO_LOCAL_2:
 		return "LFO4";
-	case PatchSource::X:
+	case names::X:
 		return "X";
-	case PatchSource::Y:
+	case names::Y:
 		return "Y";
-	case PatchSource::AFTERTOUCH:
+	case names::AFTERTOUCH:
 		return "AT";
-	case PatchSource::VELOCITY:
+	case names::VELOCITY:
 		return "VEL";
-	case PatchSource::NOTE:
+	case names::NOTE:
 		return "NOTE";
-	case PatchSource::RANDOM:
+	case names::RANDOM:
 		return "RND";
-	case PatchSource::NONE:
-	case PatchSource::SOON:
-	case PatchSource::NOT_AVAILABLE:
+	case names::NONE:
+	case names::SOON:
+	case names::NOT_AVAILABLE:
 		return "NONE";
 	}
 	return "NONE";
