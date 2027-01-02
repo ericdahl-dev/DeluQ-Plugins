@@ -61,7 +61,7 @@ add_executable(deluge_synth_ws4_tests
     unit/synth_playing_and_saving_test.cpp
     unit/synth_random_test.cpp
     unit/synth_editor_smoke_test.cpp
-    ../plugins/deluge_synth/SynthProcessor.cpp
+    ../plugins/deluq/DeluqShell.cpp
     ../plugins/deluge_synth/ModMatrixPanel.cpp
     ../plugins/deluge_synth/SynthMainView.cpp
     ../plugins/deluge_synth/SynthEditor.cpp
@@ -132,7 +132,7 @@ target_link_libraries(deluge_core_ws6_embedded_audio_tests
 
 add_executable(deluge_ui_widgets_tests
     unit/ui_widgets_test.cpp
-    ../plugins/deluge_synth/SynthProcessor.cpp
+    ../plugins/deluq/DeluqShell.cpp
     ../plugins/deluge_synth/ModMatrixPanel.cpp
     ../plugins/deluge_synth/SynthMainView.cpp
     ../plugins/deluge_synth/SynthEditor.cpp

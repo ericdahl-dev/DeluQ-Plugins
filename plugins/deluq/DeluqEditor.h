@@ -1,7 +1,7 @@
 // DeluQ's editor: the window (DeluqWindow) at any size from 720 x 360 to twice that, and what only a plugin's editor can do.
 #pragma once
 #include "DeluqWindow.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 
 namespace deluq {
 

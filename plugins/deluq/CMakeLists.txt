@@ -40,7 +40,7 @@ target_sources(DeluQ PRIVATE
     DeluqPresetList.cpp
     DeluqWindow.cpp
     DeluqWords.cpp
-    ../deluge_synth/SynthProcessor.cpp
+    DeluqShell.cpp
 )
 
 target_include_directories(DeluQ PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})

@@ -1,6 +1,6 @@
 #include "DeluqPlugin.h"
 #include "modulation/params/param_set.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include <algorithm>
 
 namespace deluq {

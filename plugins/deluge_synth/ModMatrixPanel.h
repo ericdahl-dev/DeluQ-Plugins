@@ -3,7 +3,7 @@
 #include "common/patch_cable_bridge.h"
 #include "common/ui/deluge_theme.h"
 #include "common/ui/mod_source_pill.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include <array>
 #include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>

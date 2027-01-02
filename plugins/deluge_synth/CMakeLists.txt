@@ -16,7 +16,7 @@ juce_add_plugin(DelugeSynth
 )
 
 target_sources(DelugeSynth PRIVATE
-    SynthProcessor.cpp
+    ../deluq/DeluqShell.cpp
     ModMatrixPanel.cpp
     SynthMainView.cpp
     SynthEditor.cpp

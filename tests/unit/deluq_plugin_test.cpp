@@ -1,7 +1,7 @@
 // DeluQ's plugin, as a host uses it: what it plays when it is new, which presets it takes, and that a saved set has its sound.
 #include "DeluqEditor.h"
 #include "DeluqPresetList.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include <algorithm>
 #include <bit>
 #include <catch2/catch_test_macros.hpp>

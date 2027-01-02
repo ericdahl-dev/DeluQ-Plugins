@@ -1,6 +1,6 @@
 // For DeluQ's tests: a clock that they set, a host that notes what it is told, and the plugin's sound.
 #pragma once
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include "plugins/deluq/DeluqPresetList.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>

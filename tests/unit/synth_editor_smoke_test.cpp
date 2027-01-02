@@ -6,7 +6,7 @@
 #include "modulation/params/param.h"
 #include "modulation/params/param_descriptor.h"
 #include "plugins/deluge_synth/SynthEditor.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

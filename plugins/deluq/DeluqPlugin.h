@@ -1,4 +1,4 @@
-// What DeluQ adds to the plugin it shares its code with (../deluge_synth/SynthProcessor), in one member: there the hooks are a line or two.
+// What DeluQ adds to the plugin it shares its code with (DeluqShell), in one member: there the hooks are a line or two.
 #pragma once
 #include "DeluqModel.h"
 #include "common/block_resampler.h"

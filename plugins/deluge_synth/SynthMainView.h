@@ -13,7 +13,7 @@
 #include "common/ui/osc_wave_display.h"
 #include "common/ui/rgb_pad_button.h"
 #include "plugins/deluge_synth/ModMatrixPanel.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include <array>
 #include <functional>
 #include <juce_audio_processors/juce_audio_processors.h>

@@ -21,7 +21,7 @@ add_executable(deluq_plugin_tests
     ../plugins/deluq/DeluqPresetList.cpp
     ../plugins/deluq/DeluqWindow.cpp
     ../plugins/deluq/DeluqWords.cpp
-    ../plugins/deluge_synth/SynthProcessor.cpp
+    ../plugins/deluq/DeluqShell.cpp
 )
 target_compile_definitions(deluq_plugin_tests PRIVATE DELUQ_PLUGIN=1 DELUQ_VERSION="${PROJECT_VERSION}" JucePlugin_Name="DeluQ"
     DELUGE_VST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")

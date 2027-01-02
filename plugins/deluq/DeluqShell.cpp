@@ -1,4 +1,4 @@
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #if DELUQ_PLUGIN
 #include "plugins/deluq/DeluqEditor.h"
 #include "plugins/deluq/DeluqPresetList.h"

@@ -3,7 +3,7 @@
 #include "common/param_group_panel.h"
 #include "common/ui/seven_seg_display.h"
 #include "plugins/deluge_synth/SynthMainView.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>

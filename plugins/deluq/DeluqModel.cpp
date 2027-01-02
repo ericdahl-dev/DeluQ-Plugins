@@ -2,7 +2,7 @@
 #include "DeluqPlugin.h"
 #include "DeluqPresetList.h"
 #include "host_shim/xml_memory_io.h"
-#include "plugins/deluge_synth/SynthProcessor.h"
+#include "plugins/deluq/DeluqShell.h"
 #include <algorithm>
 #include <cmath>
 #include <regex>
