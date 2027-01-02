@@ -56,3 +56,11 @@ target_compile_definitions(board_engine_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE
 target_link_libraries(board_engine_test PRIVATE DeluqPresets BoardEngine r8brain juce::juce_audio_basics
     juce::juce_recommended_config_flags deluge_build_options)
 add_test(NAME "The board's engine: no memory on the audio thread, copies at once, refusals" COMMAND board_engine_test)
+
+# How long it takes, beside the older engine (compare_time.py)
+add_executable(engine_time "${CMAKE_SOURCE_DIR}/tests/board_engine/engine_time.cpp" "${CMAKE_SOURCE_DIR}/plugins/deluq/DeluqPresetList.cpp"
+    ${DELUQ_ENGINE_SOURCES} ${board_COMMON})
+target_include_directories(engine_time PRIVATE ${CMAKE_SOURCE_DIR})
+target_compile_definitions(engine_time PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
+target_link_libraries(engine_time PRIVATE DeluqPresets BoardEngine r8brain juce::juce_audio_basics
+    juce::juce_recommended_config_flags deluge_build_options)

@@ -1,15 +1,11 @@
 // The board's engine as the shell drives it (plugins/deluq/board), without a host: what the audio thread may not do, copies side by side,
-// and what is refused. That it sounds as the board does is tests/board/same.py's to say.
-//   board_engine_test             all of it; exit 1 if something is wrong
-//   board_engine_test time        how long the 303 takes (see time())
+// and what is refused. That it sounds as the board does is tests/board/same.py's to say. Exit 1 if something is wrong.
 #include "engine/host_shim/memory_shim.h"
 #include "plugins/deluq/DeluqEngine.h"
 #include "plugins/deluq/DeluqPresetList.h"
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstdio>
-#include <cstring>
 #include <thread>
 
 namespace {
@@ -160,43 +156,9 @@ void whatIsRefused() {
 	check(player.load(acid) == Read::Ok, "a preset is read after those");
 	check(player.engine->preset().empty() && rewritten(acid).empty(), "this build writes no preset, and gives nothing in its place");
 }
-
-/// The time of a block of 64 frames, over the 303's presets with a note always held: the median, the longest and the sum, in microseconds.
-/// The same code times the other engine (see .github/workflows/board-engine.yml).
-void time() {
-	for (auto const xml : ofThe303()) {
-		Player player;
-		player.load(xml);
-		player.engine->prepare(44100, 64);
-		std::vector<float> l(64), r(64);
-		std::vector<double> times;
-		for (int i = 0; i < 30000; i++) {
-			if (i % 90 == 0) {
-				player.send(0, 0x90, 30 + i / 90 % 24, i % 180 == 0 ? 127 : 70);
-				if (i > 0) {
-					player.send(20, 0x80, 30 + (i / 90 - 1) % 24, 0);
-				}
-			}
-			auto const before = std::chrono::steady_clock::now();
-			player.engine->render(l.data(), r.data(), 64);
-			times.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - before).count());
-		}
-		times.erase(times.begin(), times.begin() + 1000);
-		double sum = 0;
-		for (double const one : times) {
-			sum += one;
-		}
-		std::ranges::sort(times);
-		std::printf("%.3f %.3f %.3f %.3f\n", times[times.size() / 2], sum / double(times.size()), times[times.size() * 999 / 1000], times.back());
-	}
-}
 } // namespace
 
-int main(int count, char** arguments) {
-	if (count > 1 && std::strcmp(arguments[1], "time") == 0) {
-		time();
-		return 0;
-	}
+int main() {
 	copiesAtOnce(); // first: nothing has made the shared table yet
 	noMemoryOnTheAudioThread();
 	whatIsRefused();

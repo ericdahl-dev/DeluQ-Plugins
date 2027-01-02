@@ -81,7 +81,7 @@ jobs:
       - name: Build
         run: |
           status=0
-          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 trial_host board_engine_test -- -k 0 >build.log 2>&1 || status=$?
+          cmake --build build/linux-board-engine --target DeluqBoardForTests_VST3 trial_host board_engine_test engine_time -- -k 0 >build.log 2>&1 || status=$?
           grep -E 'error|undefined reference|FAILED|multiple definition' build.log | sort | uniq -c | sort -rn | head -150 || true
           tail -5 build.log
           exit "$status"

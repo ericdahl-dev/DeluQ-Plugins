@@ -61,6 +61,7 @@ modulation/patch/patch_cable_set.cpp
 modulation/patch/patcher.cpp
 modulation/sidechain/sidechain.cpp
 processing/sound/sound.cpp
+processing/sound/sound_template.cpp
 processing/source.cpp
 storage/Deserializer.cpp
 storage/Serializer.cpp

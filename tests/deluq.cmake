@@ -28,6 +28,11 @@ target_link_libraries(trial_render PRIVATE deluge_core deluge_build_options)
 
 include(trial_host/trial_host.cmake)
 
+# How long this engine takes, to compare with the board's (board_engine/compare_time.py)
+add_executable(engine_time EXCLUDE_FROM_ALL board_engine/engine_time.cpp ../plugins/deluq/DeluqPresetList.cpp ${DELUQ_ENGINE_SOURCES})
+target_include_directories(engine_time PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(engine_time PRIVATE DeluqPresets deluge_vst_common deluge_build_options)
+
 # The latency trial's onset finder, alone
 add_executable(trial_onset_test trial_host/onset_test.cpp)
 target_compile_features(trial_onset_test PRIVATE cxx_std_23)

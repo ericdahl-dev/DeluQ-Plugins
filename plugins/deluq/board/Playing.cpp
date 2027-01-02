@@ -71,6 +71,7 @@ Refusal Playing::load(std::string_view text) {
 		return Refusal::NotHere; // the Deluge's own synths: their voices need more of the firmware than is here
 	}
 
+	sound.outputMidiChannel = MIDI_CHANNEL_NONE; // a plugin plays, and sends no notes on
 	sound.resolveLoadedDistortionMode(&values());
 	sound.resolveLoadedDistortionMode(nullptr);
 	if (sound.legacyConversions != 0) {
