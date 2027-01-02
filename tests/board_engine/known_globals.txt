@@ -1,0 +1,1 @@
+# What all plugins with the board's engine in a host share (globals.py), and why it may be: the name, two blanks, the reason
