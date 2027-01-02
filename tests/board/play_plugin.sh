@@ -16,7 +16,7 @@ if [ "${6:-}" ]; then
 	"$host" synth "$plugin" 44100 64,700,1,333 5.1 one "$sounds/$name.preset" "$sounds/$name.notes" "$raw.uneven" 2>>"$raw.log"
 	# Each ends with a whole block, so one is a little longer
 	bytes=$(wc -c "$raw.raw" "$raw.uneven" | awk '{ print $1 }' | sort -n | head -1)
-	cmp -n "$bytes" "$raw.raw" "$raw.uneven" || { echo "The host's blocks change $name" >&2; exit 1; }
+	cmp <(head -c "$bytes" "$raw.raw") <(head -c "$bytes" "$raw.uneven") || { echo "The host's blocks change $name" >&2; exit 1; }
 	rm "$raw.uneven"
 	exit 0
 fi

@@ -73,6 +73,11 @@ set_target_properties(BoardEngine PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EX
 # What is never reached isn't linked, and so may lack what it would need
 if(APPLE)
     target_link_options(BoardEngine INTERFACE -Wl,-dead_strip)
+    # macOS makes one of the variables of a name that several plugins in a host show: a set's places (per_plugin.h) would be the first one's
+    set_target_properties(BoardEngine Fm18pEngine PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    # Clang puts a file's own variables into one without their names, which tests/board_engine/globals.py goes by
+    target_compile_options(BoardEngine PRIVATE -mno-global-merge)
+    target_compile_options(Fm18pEngine PRIVATE -mno-global-merge)
 else()
     target_link_options(BoardEngine INTERFACE -Wl,--gc-sections)
 endif()

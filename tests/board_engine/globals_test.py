@@ -24,6 +24,7 @@ ON_MAC = """
 0000000000000000 (__DATA,__const) weak external vtable for A
 0000000000000000 (__TEXT,__const) external _table
 0000000000000000 (__DATA,__thread_bss) external _per_thread
+0000000000000000 (__DATA,__data) non-external ltmp10
 0000000000000000 (__DATA,__bss) weak external per_plugin::Place<A>::offset
                  (undefined) external _somewhere_else
 """.strip("\n").splitlines()

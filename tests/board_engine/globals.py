@@ -39,7 +39,7 @@ def changing_on_mac(lines):
     for line in lines:
         match = re.match(r"[0-9a-f]+ \((?:__DATA,__(?:data|bss|common)|common)\) .*?external (?:\[[^]]*\] )*(.*)", line)
         name = match and re.sub(r"^_(?!_)", "", match.group(1))
-        if name and not PLACE.match(name) and not re.match(r"[lL]_", name):
+        if name and not PLACE.match(name) and not re.match(r"[lL]_|ltmp\d+$", name):
             names.add(name)
     return names
 

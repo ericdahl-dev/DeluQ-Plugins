@@ -285,6 +285,14 @@ jobs:
         run: |
           (cd tests/board_engine && python3 -m unittest -v globals_test)
           python3 tests/board_engine/globals.py build/mac/engine/board/libBoardEngine.a build/mac/engine/board/hosted/libFm18pEngine.a
+      - name: Nothing of the engine is joined with another plugin's
+        if: ${{ !cancelled() && matrix.kind == 'release' }}
+        run: |
+          for name in DeluqBoardForTests DelugeSynthBoardForTests; do
+            nm -gU "$(find $of -path "*$name.vst3/Contents/MacOS/$name" -type f)" | c++filt >names.txt
+            grep -q GetPluginFactory names.txt
+            if grep per_plugin names.txt; then exit 1; fi
+          done
       - name: Play the 303 and the Deluge's own
         if: ${{ !cancelled() && matrix.kind == 'release' }}
         run: |
