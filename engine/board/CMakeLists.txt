@@ -43,6 +43,7 @@ add_library(BoardEngine STATIC ${board_FILES} "${CMAKE_CURRENT_BINARY_DIR}/versi
 target_include_directories(BoardEngine PUBLIC
     stand_ins
     "${CMAKE_CURRENT_BINARY_DIR}/version"
+    "${board}/deluge"
     "${board}/deluge/tests/unit/firmware/host"
     "${board}/deluge/src"
     "${firmware}"

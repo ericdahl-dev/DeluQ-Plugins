@@ -31,6 +31,7 @@ model/sample/sample_holder_for_voice.cpp
 model/scale/musical_key.cpp
 model/scale/note_set.cpp
 model/sync.cpp
+model/timeline_counter.cpp
 model/voice/physical_memory.cpp
 model/voice/voice.cpp
 model/voice/voice_note_locks.cpp

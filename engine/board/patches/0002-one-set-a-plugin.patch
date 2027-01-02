@@ -506,7 +506,7 @@ index 80ad87df..df729ca6 100644
  		bool previous_;
  	};
 diff --git a/deluge/src/deluge/modulation/params/param.cpp b/deluge/src/deluge/modulation/params/param.cpp
-index ec620884..2778de54 100644
+index ec620884..1ff771f1 100644
 --- a/deluge/src/deluge/modulation/params/param.cpp
 +++ b/deluge/src/deluge/modulation/params/param.cpp
 @@ -17,4 +17,5 @@
@@ -515,14 +515,15 @@ index ec620884..2778de54 100644
 +#include "per_plugin.h"
  #include "definitions_cxx.hpp"
  #include "gui/l10n/l10n.h"
-@@ -212,5 +213,6 @@ char const* envelopeParamNameForMode(ParamType p, ModControllableAudio* modContr
+@@ -212,6 +213,7 @@ char const* envelopeParamNameForMode(ParamType p, ModControllableAudio* modContr
  
  	// Formatted names like "Env1 hold" share one buffer: callers copy the name straight away
 -	static char formatted[24];
 +	PER_PLUGIN(Formatted, char[24]);
-+	auto& formatted = per_plugin::own<Formatted>();
  	auto format = [e](l10n::String withAsterisk) {
++		auto& formatted = per_plugin::own<Formatted>();
  		strncpy(formatted, l10n::get(withAsterisk), sizeof(formatted) - 1);
+ 		formatted[sizeof(formatted) - 1] = 0;
 diff --git a/deluge/src/deluge/modulation/params/param_value.h b/deluge/src/deluge/modulation/params/param_value.h
 index 47086b60..9c9b40cc 100644
 --- a/deluge/src/deluge/modulation/params/param_value.h

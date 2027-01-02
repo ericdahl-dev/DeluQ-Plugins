@@ -10,6 +10,7 @@
 #include "model/output.h"
 #include "model/scale/musical_key.h"
 #include "model/scale/note_set.h"
+#include "model/scale/scale_change.h"
 #include "model/sync.h"
 #include "model/timeline_counter.h"
 #include "modulation/params/param.h"
@@ -23,13 +24,18 @@ class InstrumentClip;
 class Output;
 class Sound;
 
+// The screens' headers name them
+enum SessionMacroKind : int8_t;
+struct SessionMacro;
+
 struct BackedUpParamManager {
 	ModControllableAudio* modControllable;
 	Clip* clip;
 	ParamManager paramManager;
 };
 
-class Song {
+/// Its own values (paramManager) are the sound's here. A file's sound gives them to the song, for the clips to come; there are none.
+class Song final : public TimelineCounter {
 public:
 	Song();
 	/// Beats a minute
@@ -52,11 +58,8 @@ public:
 	int32_t convertSyncLevelFromFileValueToInternalValue(int32_t fileValue);
 	int32_t convertSyncLevelFromInternalValueToFileValue(int32_t internalValue);
 
-	/// A file's sound gives the values of its parameters to the song, for the clips to come. Here they are what plays.
 	bool backUpParamManager(ModControllableAudio* modControllable, Clip* clip, ParamManagerForTimeline* paramManager,
 	                        bool shouldStealExpressionParamsToo);
-	ParamManagerForTimeline paramManager;
-	/// So there are none besides
 	struct {
 		[[nodiscard]] int32_t search(uint32_t, int32_t) const { return 0; }
 		[[nodiscard]] int32_t getNumElements() const { return 0; }
@@ -70,6 +73,17 @@ public:
 	bool isOutputActiveInArrangement(Output* output);
 	void getNoteLengthName(StringBuf& buffer, uint32_t noteLength, char const* notesString = "-notes",
 	                       bool clarifyPerColumn = false) const;
+
+	// Time doesn't run here
+	[[nodiscard]] int32_t getLastProcessedPos() const override { return 0; }
+	[[nodiscard]] uint32_t getLivePos() const override { return 0; }
+	[[nodiscard]] int32_t getLoopLength() const override { return kMaxSequenceLength; }
+	[[nodiscard]] bool isPlayingAutomationNow() const override { return false; }
+	[[nodiscard]] bool backtrackingCouldLoopBackToEnd() const override { return false; }
+	[[nodiscard]] int32_t getPosAtWhichPlaybackWillCut(ModelStackWithTimelineCounter const*) const override { return kMaxSequenceLength; }
+	void getActiveModControllable(ModelStackWithTimelineCounter*) override { per_plugin::notHere("a song's own parameters"); }
+	void expectEvent() override {}
+	TimelineCounter* getTimelineCounterToRecordTo() override { return this; }
 };
 
 PER_PLUGIN(CurrentSong, Song*);
