@@ -2,7 +2,11 @@
 #include "PlainSound.h"
 #include "definitions_cxx.hpp"
 #include "files.h"
+#include "gui/menu_item/value_scaling.h"
 #include "hosted/hosted_slot.h"
+#include "model/mod_controllable/filters/filter_config.h"
+#include "modulation/params/param.h"
+#include "modulation/params/param_set.h"
 #include "modulation/patch/patch_cable_set.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
@@ -30,6 +34,24 @@ void makeSharedTables() {
 
 // The grain takes a second of audio from the memory for samples. And the firmware gives back either with `delete`, which on the Deluge is its
 // own memory's and here the computer's. As it makes them while it reads, they have to be seen before.
+namespace params = deluge::modulation::params;
+constexpr int kMode = 0; // the filter's mode, which is no parameter
+constexpr int kModes = kNumLPFModes + 1; // as the Deluge's menu offers them for a synth: Off last
+struct Turnable {
+	int param;
+	char const *name, *group;
+};
+constexpr Turnable kTable[kSettings] = {
+    {-1, "Mode", "Filter"},
+    {params::LOCAL_LPF_FREQ, "Frequency", "Filter"},
+    {params::LOCAL_LPF_RESONANCE, "Resonance", "Filter"},
+    {params::LOCAL_ENV_0_ATTACK, "Attack", "Envelope 1"},
+    {params::LOCAL_ENV_0_DECAY, "Decay", "Envelope 1"},
+    {params::LOCAL_ENV_0_SUSTAIN, "Sustain", "Envelope 1"},
+    {params::LOCAL_ENV_0_RELEASE, "Release", "Envelope 1"},
+    {params::GLOBAL_VOLUME_POST_FX, "Volume", "Sound"},
+};
+
 bool hasMissingEffect(std::string_view text) {
 	constexpr std::string_view kTag = "modFXType";
 	for (size_t at = text.find(kTag); at != text.npos; at = text.find(kTag, at + 1)) {
@@ -41,6 +63,65 @@ bool hasMissingEffect(std::string_view text) {
 	return false;
 }
 } // namespace
+
+std::vector<Setting> settingTable() {
+	std::vector<Setting> table;
+	for (auto const& one : kTable) {
+		table.push_back({.id = one.param < 0 ? "lpfMode" : params::paramNameForFile(params::Kind::PATCHED, params::ParamType(one.param)),
+		                 .name = one.name,
+		                 .group = one.group,
+		                 .choices = one.param < 0 ? kModes : 0});
+	}
+	return table;
+}
+std::string settingText(int setting, int32_t value) {
+	return setting == kMode ? lpfTypeToString(optionToLPFMode(value, true)) : std::to_string(computeCurrentValueForStandardMenuItem(value));
+}
+
+// On the audio thread, or on a sound that no other thread has: nothing here takes memory
+void Playing::put(int setting, int32_t value) {
+	if (setting == kMode) { // as the Deluge's menu does
+		inside_->sound.lpfMode = optionToLPFMode(value, true);
+		return;
+	}
+	alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
+	auto* const param = stack(memory)->getPatchedAutoParamFromId(kTable[setting].param);
+	param->autoParam->setCurrentValueWithNoReversionOrRecording(param, value);
+}
+int32_t Playing::inSound(int setting) {
+	return setting == kMode ? lpfModeToOption(inside_->sound.lpfMode, true)
+	                        : values().getPatchedParamSet()->params[kTable[setting].param].getCurrentValue();
+}
+
+// As the Deluge saves a preset: storage_manager.cpp (createXMLFile()), output.cpp and sound_instrument.cpp
+std::string Playing::write() {
+	Use const use(*this);
+	XMLSerializer writer;
+	writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+	writer.writeOpeningTagBeginning("sound", true);
+	writer.writeFirmwareVersion();
+	writer.writeEarliestCompatibleFirmwareVersion("4.1.0-alpha");
+	auto& sound = inside_->sound;
+	sound.Sound::writeToFile(writer, false, &values(), &sound.arpSettings, nullptr);
+	writer.writeClosingTag("sound", true, true);
+	return writer.closeFileAfterWriting() == Error::NONE ? std::move(writtenText()) : std::string();
+}
+std::string Playing::write(std::array<int32_t, kSettings> const& settings) {
+	Use const use(*this);
+	for (int i = 0; plain_ && i < kSettings; i++) {
+		put(i, settings[size_t(i)]);
+	}
+	return write();
+}
+std::string Playing::write(Positions const& knobs) {
+	Use const use(*this);
+	for (int i = 0; i < kKnobs; i++) {
+		alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
+		auto* const param = stack(memory)->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + i);
+		param->autoParam->setCurrentValueWithNoReversionOrRecording(param, knobs[size_t(i)]);
+	}
+	return write();
+}
 
 std::unique_ptr<Playing> Playing::read(std::string_view text, bool plain, Refusal& why, std::string& missing) {
 	std::string_view name;
@@ -115,6 +196,10 @@ Refusal Playing::load(std::string_view text, bool plain) {
 	static_cast<PatchCableSet*>(cables->paramCollection)->setupPatching(cables);
 	sound.patcher.performInitialPatching(sound, values());
 	sound.expressionSourcesChangedAtSynthLevel.set();
+	plain_ = plain;
+	for (int i = 0; plain && i < kSettings; i++) {
+		turned_[size_t(i)] = inSound(i);
+	}
 	return Refusal::None;
 }
 

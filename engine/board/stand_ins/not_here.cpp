@@ -48,11 +48,6 @@ NOT_HERE("DxVoice::compute", _ZN7DxVoice7computeEPiiiPK7DxPatchPK11DxVoiceCtrl)
 NOT_HERE("DxVoice::init", _ZN7DxVoice4initER7DxPatchii)
 NOT_HERE("DxVoice::keyup", _ZN7DxVoice5keyupEv)
 NOT_HERE("DxVoice::update", _ZN7DxVoice6updateER7DxPatchi)
-NOT_HERE("FileWriter::FileWriter", _ZN10FileWriterC2Ev)
-NOT_HERE("FileWriter::closeAfterWriting", _ZN10FileWriter17closeAfterWritingEPKcS1_S1_)
-NOT_HERE("FileWriter::resetWriter", _ZN10FileWriter11resetWriterEv)
-NOT_HERE("FileWriter::writeChars", _ZN10FileWriter10writeCharsEPKc)
-NOT_HERE("FileWriter::~FileWriter", _ZN10FileWriterD2Ev)
 NOT_HERE("InstrumentClip::getNoteRowForDrum", _ZN14InstrumentClip17getNoteRowForDrumEP4DrumPi)
 NOT_HERE("InstrumentClip::getNoteRowFromId", _ZN14InstrumentClip16getNoteRowFromIdEi)
 NOT_HERE("InstrumentClip::getNoteRowId", _ZN14InstrumentClip12getNoteRowIdEP7NoteRowi)
@@ -170,12 +165,10 @@ ZEROS(_ZN6deluge3gui13sampleBrowserE) // deluge::gui::sampleBrowser
 ZEROS(_ZN6deluge3gui11soundEditorE) // deluge::gui::soundEditor
 ZEROS(_ZN6deluge3gui4viewE) // deluge::gui::view
 ZEROS(_ZN6deluge3hid8encoders6selectE) // deluge::hid::encoders::select
-ZEROS(_ZN6deluge10note_locks7pendingE) // deluge::note_locks::pending
 ZEROS(display) // display
 ZEROS(midiEngine) // midiEngine
 ZEROS(runtimeFeatureSettings) // runtimeFeatureSettings
 ZEROS(session) // session
-ZEROS(_ZTI10FileWriter) // typeinfo for FileWriter
 ZEROS(_ZTI19SamplePlaybackGuide) // typeinfo for SamplePlaybackGuide
 
 // The firmware's settings as they are when it is new

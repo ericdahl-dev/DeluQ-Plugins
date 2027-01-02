@@ -11,6 +11,7 @@
 #include <functional>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -59,6 +60,14 @@ public:
 	[[nodiscard]] virtual bool turned() const = 0;  ///< one is set by the player's hand
 };
 
+/// A setting of one of the Deluge's own sounds. The names are for the trial and may change: no host has them.
+struct Setting {
+	std::string id; ///< as the Deluge's files name it
+	std::string name, group;
+	int choices = 0; ///< 0: any value
+	bool bipolar = false;
+};
+
 /// Makes the sound of one plugin. The audio thread calls midi(), tempo() and render(), a few times a block and never once a sample; all else is for the other threads, may lock
 /// and may take memory.
 class Engine {
@@ -96,6 +105,16 @@ public:
 	/// From now on load() takes them too, as far as the engine has them. Before any load. DeluQ doesn't ask for it: its window has no page
 	/// for them. Loaded::synth is -1 for one.
 	virtual void takeDelugeSounds() {}
+	/// The settings of such a sound, the same for the engine's whole life. The functions below count them from 0. They are of the sound that
+	/// was loaded last, which may not play yet; for one of the six synths they say 0 and do nothing. Not for the audio thread.
+	[[nodiscard]] virtual std::span<Setting const> settings() const { return {}; }
+	/// As the file has it, over all an int32 holds, or a choice's number
+	[[nodiscard]] virtual int32_t setting(int) const { return 0; }
+	virtual void set(int, int32_t) {}
+	/// As the Deluge shows it: 0 to 50, or the choice's name
+	[[nodiscard]] virtual std::string settingText(int, int32_t) const { return {}; }
+	/// Another number after each load
+	[[nodiscard]] virtual uint32_t settingsVersion() const { return 0; }
 };
 
 /// One of the places of a knob that is a map of models.

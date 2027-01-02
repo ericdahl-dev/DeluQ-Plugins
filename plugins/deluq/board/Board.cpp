@@ -1,6 +1,6 @@
 // The board's engine behind DeluqEngine.h, for tests: the second engine beside firmware13/. It plays a preset as the board does. What it
 // doesn't do, and says so where it is asked:
-// - write a preset or a set (preset(), save(), rewritten()): all give nothing
+// - write a set with one of the six synths: save() gives nothing. With a plain sound a set's state is the preset's text alone
 // - the Deluge's own synths but for a plain sound (PlainSound.h), and that only after takeDelugeSounds(); samples, MPE
 // - the grain and trio effects (refused too)
 // - the reverb: what a sound sends to it is dropped
@@ -18,6 +18,7 @@
 #include <bitset>
 #include <limits>
 #include <mutex>
+#include <optional>
 
 namespace deluq {
 namespace {
@@ -49,6 +50,8 @@ public:
 		loaded(whatWasLoaded(*next));
 		lastError_.clear();
 		name_ = name;
+		text_ = text;
+		newest_ = next->playing.get(); // it lives until another is published and reclaim() frees it, both under this lock
 		next_.publish(std::move(next));
 		if (!isPrepared_) { // no audio thread
 			change();
@@ -137,11 +140,67 @@ public:
 		midi_.clear();
 	}
 
-	void takeDelugeSounds() override { takesPlain_ = true; }
+	void takeDelugeSounds() override {
+		takesPlain_ = true;
+		settings_ = board::settingTable();
+	}
+	std::span<Setting const> settings() const override { return settings_; }
+	int32_t setting(int setting) const override {
+		std::lock_guard const lock(mutex_);
+		return isSetting(setting) ? newest_->setting(setting) : 0;
+	}
+	void set(int setting, int32_t value) override {
+		std::lock_guard const lock(mutex_);
+		if (isSetting(setting)) {
+			int const choices = settings_[size_t(setting)].choices;
+			newest_->turn(setting, choices == 0 ? value : std::clamp(value, 0, choices - 1));
+		}
+	}
+	std::string settingText(int setting, int32_t value) const override {
+		return setting >= 0 && setting < int(settings_.size()) ? board::settingText(setting, value) : std::string();
+	}
+	uint32_t settingsVersion() const override {
+		std::lock_guard const lock(mutex_);
+		return sounds_;
+	}
 
-	// Not done: this build writes nothing
-	std::string preset() override { return {}; }
-	void save(juce::MemoryBlock& state, std::string_view) override { state.reset(); }
+	// Never from the sound that plays: its text is read again and written with what was turned
+	std::string preset() override {
+		std::string text;
+		std::optional<std::array<int32_t, board::kSettings>> settings;
+		{
+			std::lock_guard const lock(mutex_);
+			text = text_;
+			if (newest_ != nullptr && newest_->isPlain()) {
+				settings = newest_->settings();
+			}
+		}
+		return settings ? written(text, *settings) : written(text, controls_.positions());
+	}
+	void save(juce::MemoryBlock& state, std::string_view) override {
+		state.reset();
+		bool plain;
+		{
+			std::lock_guard const lock(mutex_);
+			plain = newest_ != nullptr && newest_->isPlain();
+		}
+		if (plain) {
+			auto const text = preset();
+			state.append(text.data(), text.size());
+		}
+	}
+	/// Empty if it can't be read or written
+	template <typename Values>
+	static std::string written(std::string_view text, Values const& values) {
+		try {
+			board::Refusal why;
+			std::string missing;
+			auto const sound = Playing::read(text, true, why, missing);
+			return sound != nullptr ? sound->write(values) : std::string();
+		} catch (...) { // out of memory
+			return {};
+		}
+	}
 
 private:
 	struct Next {
@@ -150,6 +209,10 @@ private:
 		bool silent = false;
 		Next* nextRetired = nullptr;
 	};
+
+	bool isSetting(int setting) const {
+		return newest_ != nullptr && newest_->isPlain() && setting >= 0 && setting < int(settings_.size());
+	}
 
 	static Loaded whatWasLoaded(Next& next) {
 		Playing::Use const use(*next.playing);
@@ -180,7 +243,7 @@ private:
 			now_.silent = next.silent;
 		});
 	}
-	/// What may have changed since: the knobs and the tempo
+	/// What may have changed since: the knobs, a plain sound's settings and the tempo
 	void startBlock() {
 		if (now_.playing == nullptr) {
 			return;
@@ -188,6 +251,7 @@ private:
 		Playing::Use const use(*now_.playing);
 		now_.playing->tempo(beatsPerMinute_);
 		if (!now_.playing->sound().hosted_) {
+			now_.playing->takeTurns();
 			return; // the knobs do nothing for it
 		}
 		auto& set = *now_.playing->values().getUnpatchedParamSet();
@@ -301,8 +365,10 @@ private:
 
 	Controls const& controls_;
 	mutable std::mutex mutex_; ///< for all but the audio thread
-	std::string name_, lastError_;
+	std::string name_, text_, lastError_;
 	uint32_t sounds_ = 0;
+	std::vector<Setting> settings_; ///< written before the first load
+	Playing* newest_ = nullptr;     ///< the sound that was loaded last, whether it plays yet or waits
 	bool isPrepared_ = false, takesPlain_ = false;
 	deluge::vst::PresetHandoff<Next> next_;
 
@@ -321,9 +387,11 @@ std::unique_ptr<Engine> makeEngine(Controls const& controls) {
 	return std::make_unique<BoardEngine>(controls);
 }
 
-// Not done: this build writes nothing. Empty is what the shell takes for a text that can't be written.
-std::string rewritten(std::string_view) {
-	return {};
+std::string rewritten(std::string_view text) {
+	board::Refusal why;
+	std::string missing;
+	auto const sound = Playing::read(text, false, why, missing);
+	return sound != nullptr ? sound->write() : std::string();
 }
 
 } // namespace deluq

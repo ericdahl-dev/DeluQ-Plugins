@@ -10,6 +10,9 @@ per_plugin::(anonymous namespace)::kinds()::some  what a set holds
 guard variable for per_plugin::(anonymous namespace)::kinds()::some  the same
 hosted::Rxl::kTables  constant, but worked out as the program starts
 
+# Null, as nothing here makes one: what the firmware notes down of a preset that it saves from a clip
+PresetSaveValues::active
+
 # Tables that nothing writes; the firmware only doesn't say const
 chordTypeNoteCount
 chordTypeSemitoneOffsets

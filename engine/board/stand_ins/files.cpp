@@ -1,4 +1,4 @@
-// A preset's text in place of a file on the card: the reader's part of the firmware's storage_manager.cpp, which reads from memory here
+// A preset's text in place of a file on the card: the reader's and the writer's part of the firmware's storage_manager.cpp, in memory here
 #include "files.h"
 #include "memory/general_memory_allocator.h"
 #include "per_plugin.h"
@@ -9,9 +9,28 @@
 
 namespace {
 PER_PLUGIN(Text, std::string_view);
+PER_PLUGIN(Written, std::string);
 }
 std::string_view& textToRead() {
 	return per_plugin::own<Text>();
+}
+std::string& writtenText() {
+	return per_plugin::own<Written>();
+}
+
+FileWriter::FileWriter() {
+	setMemoryBased();
+}
+FileWriter::~FileWriter() = default;
+void FileWriter::resetWriter() {
+	writtenText().clear();
+	reportedError = Error::NONE;
+}
+void FileWriter::writeChars(char const* output) {
+	writtenText() += output;
+}
+Error FileWriter::closeAfterWriting(char const*, char const*, char const*) {
+	return reportedError;
 }
 
 FileReader::FileReader() {

@@ -1,14 +1,18 @@
 // A sound of the board's engine (engine/board) with all that it works with: what is global on the board is one set here.
 #pragma once
+#include "../DeluqEngine.h"
 #include "model/model_stack.h"
 #include "model/song/song.h"
 #include "modulation/arpeggiator.h"
 #include "per_plugin.h"
 #include "processing/sound/sound.h"
+#include <array>
+#include <atomic>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace deluq::board {
 
@@ -34,6 +38,11 @@ enum class Refusal {
 	Damaged,
 };
 
+// The settings of a plain sound that can be turned, in the table's order
+inline constexpr int kSettings = 8;
+std::vector<Setting> settingTable();
+std::string settingText(int setting, int32_t value);
+
 /// One sound, from a preset's text to its samples. Made and freed off the audio thread; only one thread at a time works on it.
 class Playing {
 public:
@@ -41,6 +50,13 @@ public:
 	/// here.
 	static std::unique_ptr<Playing> read(std::string_view text, bool plain, Refusal& why, std::string& missing);
 	~Playing();
+
+	/// The sound's file as the firmware writes it. Only for a sound that never played: playing changes what a file holds.
+	std::string write();
+	/// With these settings
+	std::string write(std::array<int32_t, kSettings> const& settings);
+	/// One of the six synths, with the knobs there
+	std::string write(Positions const& knobs);
 
 	/// What the functions below need around them, once for several calls
 	class Use {
@@ -51,7 +67,33 @@ public:
 		per_plugin::Use use_;
 	};
 
+	// ---- a plain sound's settings. Another thread turns them and never waits: of two turns between two blocks the last one counts.
+	[[nodiscard]] bool isPlain() const { return plain_; }
+	[[nodiscard]] std::array<int32_t, kSettings> settings() const {
+		std::array<int32_t, kSettings> all;
+		for (int i = 0; i < kSettings; i++) {
+			all[size_t(i)] = setting(i);
+		}
+		return all;
+	}
+	[[nodiscard]] int32_t setting(int setting) const { return turned_[size_t(setting)].load(std::memory_order_relaxed); }
+	void turn(int setting, int32_t value) {
+		turned_[size_t(setting)].store(value, std::memory_order_relaxed);
+		waiting_.fetch_or(1u << setting, std::memory_order_release);
+	}
+
 	// ---- for the audio thread, in a Use
+	/// The settings that were turned since
+	void takeTurns() {
+		if (waiting_.load(std::memory_order_relaxed) != 0) {
+			uint32_t const waiting = waiting_.exchange(0, std::memory_order_acquire);
+			for (int i = 0; i < kSettings; i++) {
+				if ((waiting >> i & 1) != 0) {
+					put(i, setting(i));
+				}
+			}
+		}
+	}
 	void noteOn(int note, int velocity);
 	void noteOff(int note);
 	void allNotesOff();
@@ -67,6 +109,8 @@ private:
 	Playing() = default;
 	Refusal load(std::string_view text, bool plain);
 	ModelStackWithThreeMainThings* stack(char* memory);
+	void put(int setting, int32_t value);
+	[[nodiscard]] int32_t inSound(int setting);
 
 	struct Inside {
 		Inside() { currentSong = &song; }
@@ -76,6 +120,9 @@ private:
 	per_plugin::Set set_;
 	std::unique_ptr<Inside> inside_;
 	double beatsPerMinute_ = 120;
+	bool plain_ = false;
+	std::array<std::atomic<int32_t>, kSettings> turned_{};
+	std::atomic<uint32_t> waiting_ = 0; ///< a bit for each setting
 };
 
 } // namespace deluq::board
