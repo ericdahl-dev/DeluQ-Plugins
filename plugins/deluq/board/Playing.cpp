@@ -5,6 +5,7 @@
 #include "gui/menu_item/value_scaling.h"
 #include "hosted/hosted_slot.h"
 #include "model/mod_controllable/filters/filter_config.h"
+#include "model/voice/voice.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_set.h"
 #include "modulation/patch/patch_cable_set.h"
@@ -157,6 +158,7 @@ Refusal Playing::load(std::string_view text, bool plain) {
 	}
 	Use const use(*this);
 	inside_ = std::make_unique<Inside>();
+	per_plugin::own<Voice::SoundsAtOnce>() = true; // as DeluQ's host sets it: a voice sounds from the render its note starts in
 	auto& [song, sound] = *inside_;
 	alignas(std::max_align_t) char memory[MODEL_STACK_MAX_SIZE];
 	{
