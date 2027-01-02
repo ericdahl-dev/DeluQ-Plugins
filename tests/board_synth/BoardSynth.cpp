@@ -62,6 +62,7 @@ public:
 		open_.onClick = [this] { choose(false); };
 		save_.onClick = [this] { choose(true); };
 		keys_.setAvailableRange(36, 96);
+		keys_.setKeyWidth(float(page_.getWidth()) / 36); // its white keys
 		setSize(page_.getWidth(), page_.getHeight() + 70);
 		// For CI, where nobody plays: the app holds a note, writes what came of it and ends
 		report_ = juce::SystemStats::getEnvironmentVariable("DELUGE_SYNTH_REPORT", {});

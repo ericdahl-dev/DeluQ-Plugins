@@ -173,7 +173,9 @@ constexpr std::string_view kPlain = R"(<?xml version="1.0" encoding="UTF-8"?>
 std::string with(std::string_view text, std::string_view old, std::string_view now) {
 	std::string changed(text);
 	size_t const at = changed.find(old);
-	check(at != changed.npos, "the text has " + std::string(old));
+	if (at == changed.npos) {
+		check(false, "the text has " + std::string(old));
+	}
 	return at == changed.npos ? changed : changed.replace(at, old.size(), now);
 }
 struct PlainPlayer : Player {
@@ -207,8 +209,8 @@ void plainSounds() {
 	plays(with(with(kPlain, "24dB", "12dB"), "lpfFrequency=\"0x7FFFFFFF\"", "lpfFrequency=\"0x08000000\""), "one through the ladder");
 
 	auto const refused = [&](std::string const& text, std::string const& what, std::string_view word) {
-		check(player.load(text) == Read::NotOurs && player.engine->lastError().find(word) != std::string::npos,
-		      what + " is refused: " + player.engine->lastError());
+		bool const right = player.load(text) == Read::NotOurs && player.engine->lastError().find(word) != std::string::npos;
+		check(right, what + " is refused: " + player.engine->lastError());
 	};
 	for (std::string const type : {"sample", "wavetable", "dx7", "supersaw", "analogSaw", "analogSquare", "inLeft", "inStereo", "nonsense"}) {
 		refused(with(kPlain, "type=\"saw\"", "type=\"" + type + "\""), type, "type");
@@ -422,6 +424,7 @@ void saving(char const* reference) {
 		}
 		three.load(rewritten(preset.xml));
 		two.load(one.engine->preset());
+		two.knobs.sound = 0; // another sound's, so that it plays with what the text has for them
 		Player bare;
 		bare.load(preset.xml);
 		for (Player* const each : {&one, &two, &three, &bare}) {

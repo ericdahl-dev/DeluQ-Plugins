@@ -152,7 +152,8 @@ DELUGE = (
 
 
 def of_the_deluge():
-    """What has to be the same: a plain saw, its filter and its envelope."""
+    """What has to be the same: a plain saw, its filter and its envelope, and one that the plugin turned and saved (board_engine_test)."""
+    yield Sound("deluge-saved", "The Deluge's own", read(os.path.join(HERE, "saved.preset")), samples_per_tick=EVEN)
     for name, changes in DELUGE:
         for kind in ("", "-legato"):
             notes = os.path.join(HERE, f"notes{kind}.txt")
