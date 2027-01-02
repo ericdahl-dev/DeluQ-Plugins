@@ -3,6 +3,7 @@
 # DeluQ's plugin: the same sources with DELUQ_PLUGIN (../plugins/deluq)
 add_executable(deluq_plugin_tests
     unit/deluq_plugin_test.cpp
+    unit/deluq_drum_settings_test.cpp
     unit/deluq_knobs_test.cpp
     unit/deluq_put_back_test.cpp
     unit/deluq_random_test.cpp

@@ -1,0 +1,250 @@
+# What tests/board/report.py found, to compare later runs with. A line for each sound: the plugin against DeluQ's own build for the board at
+#   origin 69470ff0be1de68865eec09270593dc7d4aa4e4f, where the plugin's engine/hosted came from
+# sound, side, verdict, samples that differ, of them not by the cut bit, the first of those (frame), peak and RMS of the difference in dB
+# against the sound's, the largest RMS of the board's difference from itself (itself.py), and the start of the SHA-256 of the board's samples.
+# compare.py says what the cut bit is. "as-itself": different, by no more than the board differs from itself. "unsteady": the board plays it
+# otherwise each time, so there is nothing to hold its samples to. After a # are the RMS levels of the plugin's and the board's, in dBFS,
+# and the RMS of their difference and of the board's from itself as above: for the reader, not compared.
+A01_FAT_BASS origin cut-bit 217578 0 -1 -128.9 -121.8 -inf aaf83c3f31
+A01_SAW_LINE origin cut-bit 141628 0 -1 -130.9 -112.2 -inf 6ecb6887a6
+A02_ACID origin cut-bit 142070 0 -1 -132.0 -112.7 -inf 0031e88cc8
+A02_SUB_BASS origin differs 122318 2620 66150 -6.6 -28.6 -inf 58cbb92a4a
+A03_PLUCK_BASS origin cut-bit 180518 0 -1 -125.6 -109.9 -inf 2d11fbbea1
+A03_SQUELCH origin cut-bit 142378 0 -1 -131.2 -115.1 -inf 6e3bb7a2e5
+A04_DRIVEN_BASS origin cut-bit 221052 0 -1 -127.0 -123.4 -inf 2aa9cb98d7
+A04_SQUARE_BASS origin cut-bit 141978 0 -1 -127.0 -111.5 -inf bc8947b446
+A05_DRIVEN origin cut-bit 180952 0 -1 -126.4 -119.5 -inf 7c1b4b11d2
+A05_SAW_LEAD origin cut-bit 220472 0 -1 -128.4 -120.5 -inf 355ea5b300
+A06_SQUARE_LEAD origin cut-bit 221098 0 -1 -129.2 -123.6 -inf 1093991509
+A07_FIFTH_LEAD origin cut-bit 220936 0 -1 -127.2 -120.7 -inf 9501b1f35a
+A08_WHISTLE origin cut-bit 191556 0 -1 -125.5 -122.7 -inf 4d4f3fcb67
+D01_KICK origin cut-bit 194234 0 -1 -133.3 -121.4 -inf 1be83f39e9
+D02_SNARE origin cut-bit 167282 0 -1 -131.3 -115.9 -inf 09a350a32c
+D03_CLOSED_HAT origin cut-bit 70426 0 -1 -126.3 -109.6 -inf c45b5cea55
+D04_OPEN_HAT origin cut-bit 199968 0 -1 -126.0 -112.8 -inf 621202f4c9
+D05_CLAP origin cut-bit 192948 0 -1 -128.0 -113.0 -inf b262f2a623
+D06_TOM origin cut-bit 183064 0 -1 -130.6 -119.5 -inf a254cfa699
+D07_ZAP origin cut-bit 172938 0 -1 -127.0 -117.5 -inf 0f9c734845
+D08_METAL origin cut-bit 191336 0 -1 -125.4 -116.1 -inf a3528c9fc5
+D09_DEEP_KICK origin cut-bit 221070 0 -1 -133.9 -125.5 -inf cac691264f
+D10_HARD_KICK origin cut-bit 173620 0 -1 -133.6 -125.3 -inf 65a87559cf
+D11_TIGHT_SNARE origin cut-bit 115860 0 -1 -131.4 -116.4 -inf 245d029025
+D12_RIM origin cut-bit 38176 0 -1 -128.4 -117.2 -inf 04c01ad9de
+D13_LOW_TOM origin cut-bit 202850 0 -1 -131.3 -121.3 -inf b609a15030
+D14_SHAKER origin cut-bit 102872 0 -1 -124.0 -106.9 -inf 9b514a9e52
+D15_COWBELL origin cut-bit 172878 0 -1 -125.8 -117.5 -inf 1898d76d32
+D16_BLIP origin cut-bit 89800 0 -1 -126.4 -112.9 -inf 738ad12342
+D17_CLICK_KICK origin cut-bit 173342 0 -1 -137.2 -125.3 -inf fbe1c8a128
+D18_SNAP_SNARE origin cut-bit 108252 0 -1 -128.2 -115.9 -inf ee48412cde
+M01_RUBBER_BASS origin cut-bit 219944 0 -1 -130.7 -113.2 -inf 642f8405d7
+M02_SOFT_BRASS origin cut-bit 184024 0 -1 -123.7 -114.5 -inf adfa19c106
+M03_SQUARE_LEAD origin cut-bit 159800 0 -1 -119.6 -115.3 -inf 570d48d29b
+M04_WIDE_DUO origin cut-bit 220706 0 -1 -127.5 -114.9 -inf 35606f568d
+M05_SYNC_LEAD origin cut-bit 159274 0 -1 -125.9 -114.3 -inf 9547a015c0
+M06_FOLDED_TIN origin cut-bit 220274 0 -1 -127.9 -114.9 -inf c6dbeac56a
+M07_BUZZ_CLAV origin cut-bit 220572 0 -1 -126.7 -114.6 -inf ceefdd0b9b
+M08_WAVE_WALK origin cut-bit 221218 0 -1 -125.8 -114.8 -inf f264f4d050
+M09_SLOW_GLASS origin cut-bit 219998 0 -1 -124.8 -112.2 -inf 88baed93d7
+M10_SOFT_KEYS origin cut-bit 220736 0 -1 -127.7 -114.3 -inf e928e2001b
+M11_PIPES origin cut-bit 160586 0 -1 -125.0 -114.6 -inf bd702ac374
+M12_GLASS_ORBIT origin cut-bit 220528 0 -1 -124.9 -114.7 -inf 6e4152858c
+M13_TWO_SINES origin cut-bit 220938 0 -1 -126.3 -115.1 -inf 6ba0fb958d
+M14_DEEP_SUB origin cut-bit 145910 0 -1 -123.9 -115.4 -inf 0ea0e9c4f3
+M15_TUBE_BELL origin cut-bit 220360 0 -1 -125.1 -115.4 -inf 0c71d2ca2c
+M16_STRING_SHEET origin cut-bit 220385 0 -1 -121.4 -107.1 -inf 3d535670f2
+M17_OCTAVE_STRINGS origin cut-bit 220194 0 -1 -123.4 -112.9 -inf b87185b5f5
+M18_HOUSE_STAB origin cut-bit 220374 0 -1 -128.9 -114.7 -inf a938533141
+M19_MAJOR_ORGAN origin cut-bit 146734 0 -1 -126.5 -115.5 -inf f3b88f826c
+M20_ARCADE origin cut-bit 203436 0 -1 -125.6 -113.8 -inf ca91a3eccf
+M21_THROAT origin cut-bit 220382 0 -1 -129.5 -115.0 -inf 9f6a508976
+M22_SMALL_CHOIR origin cut-bit 221204 0 -1 -124.8 -109.1 -inf d6ef8fe047
+M23_NYLON origin cut-bit 221124 0 -1 -121.5 -111.6 -inf bb38ae4c56
+M24_STEEL_WIRE origin cut-bit 221202 0 -1 -124.7 -114.6 -inf 6b872e779f
+M25_SMALL_BELL origin cut-bit 220550 0 -1 -130.5 -111.9 -inf dd09efc225
+M26_WOOD_BAR origin cut-bit 220694 0 -1 -131.4 -109.1 -inf d89e73a4ff
+M27_SAW_SWARM origin cut-bit 220594 0 -1 -122.6 -108.8 -inf 9e2f591cae
+M28_TUNED_WIND origin cut-bit 220092 0 -1 -127.0 -116.9 -inf 2bbddf3e28
+M29_RAIN origin cut-bit 220346 0 -1 -120.6 -109.2 -inf 6254642628
+M30_ROUND_KICK origin cut-bit 191002 0 -1 -133.7 -119.2 -inf 40ba8da2fe
+M31_DRY_SNARE origin cut-bit 208976 0 -1 -128.8 -108.4 -inf 6640d0d8a3
+M32_CLOSED_HAT origin cut-bit 108358 0 -1 -130.4 -108.1 -inf 38b52fae6b
+R01_KICK origin cut-bit 117236 0 -1 -131.9 -127.9 -inf 5480205607
+R02_SNARE origin cut-bit 89560 0 -1 -130.3 -119.4 -inf f25c64ef82
+R03_CLOSED_HAT origin cut-bit 31146 0 -1 -127.8 -109.2 -inf 4349b39a17
+R04_OPEN_HAT origin cut-bit 133858 0 -1 -125.1 -108.1 -inf 5cb9eebd11
+R05_FM_TOM origin cut-bit 118300 0 -1 -129.6 -123.3 -inf e3b7bb5d66
+R06_COWBELL origin cut-bit 104358 0 -1 -126.1 -111.1 -inf dc129961ba
+R07_WOOD origin cut-bit 27048 0 -1 -131.7 -119.9 -inf e4de41cc39
+R08_RIM origin cut-bit 16858 0 -1 -130.4 -118.7 -inf 445e79daaf
+R09_RIDE origin cut-bit 213004 0 -1 -122.2 -104.1 -inf 6f65638e57
+R10_ZAP origin cut-bit 86762 0 -1 -125.5 -118.0 -inf dd6a1651c7
+R11_SUB_KICK origin cut-bit 140026 0 -1 -131.9 -128.1 -inf eff5b53ba4
+R12_HARD_SNARE origin cut-bit 72566 0 -1 -127.4 -121.5 -inf 35108be27f
+R13_BELL origin cut-bit 196808 0 -1 -127.0 -116.8 -inf 3dab89d2e9
+R14_ROLL origin cut-bit 67230 0 -1 -127.5 -107.5 -inf 4642bcaf68
+R15_GROWL origin cut-bit 111606 0 -1 -127.4 -123.4 -inf 0105d00277
+T01_PIANO_1 origin cut-bit 183628 0 -1 -118.7 -107.2 -inf fd253ab1b2
+T02_PIANO_2 origin cut-bit 218242 0 -1 -126.1 -113.9 -inf 542a324cf4
+T03_PIANO_3 origin cut-bit 220634 0 -1 -118.5 -108.6 -inf 099abc288e
+T04_CELLO_SECT origin cut-bit 220830 0 -1 -113.6 -102.9 -inf b4cd5a7c66
+T05_ARCOSTRING origin cut-bit 220949 0 -1 -123.5 -114.2 -inf 8c29e0a127
+T06_LO_STRINGS origin cut-bit 220467 0 -1 -115.1 -107.1 -inf 761de15ff0
+T07_HI_STRINGS origin cut-bit 219492 0 -1 -118.0 -106.1 -inf 3eaa5248f9
+T08_VOICES origin cut-bit 220751 0 -1 -113.4 -102.9 -inf 7036f9d24f
+T09_ORGAN_1 origin differs 221406 208932 14744 -43.8 -49.0 -51.2 deb0b84cfb
+T10_ORGAN_2 origin as-itself 219218 206192 14744 -52.1 -63.0 -54.5 184af587e4
+T11_PIPE_ORGAN origin cut-bit 220429 0 -1 -118.9 -108.5 -inf 6187560d34
+T12_TIMBALES origin cut-bit 220052 0 -1 -126.0 -114.4 -inf 3530082f63
+T13_MUSIC_BOX origin cut-bit 220393 0 -1 -122.8 -106.5 -inf 5ef464bcce
+T14_WINDCHIMES origin cut-bit 219836 0 -1 -113.8 -94.9 -inf 886edd5fa8
+T15_E__BASS origin as-itself 143130 55800 14769 -14.8 -34.2 -30.8 ed73beafed
+T16_SYNTH_BASS origin as-itself 233406 217061 14705 -50.2 -65.6 -63.2 10c099adef
+T17_SOUNDTRACK origin cut-bit 219926 0 -1 -117.1 -109.6 -inf 049ca4f0cf
+T18_FAT_FIFTH origin cut-bit 220916 0 -1 -122.4 -112.1 -inf 70ee0a1c6b
+T19_RES_BELL origin cut-bit 220343 0 -1 -117.3 -105.9 -inf 332bc69fcc
+T20_WAVEAURA origin cut-bit 220442 0 -1 -122.9 -111.5 -inf 20c5bb0397
+T21_T_O_M_S origin cut-bit 220528 0 -1 -124.3 -114.1 -inf f3227f289c
+T22_CLAV origin cut-bit 115382 0 -1 -118.8 -97.8 -inf 4c8f63e88b
+T23_RES_LEAD origin as-itself 201132 169726 14709 -34.5 -45.7 -41.8 0ab8672c1d
+T24_SQUARELEAD origin as-itself 123194 14582 14988 -72.3 -85.7 -85.3 e7acc18782
+T25_SYNC_LEAD origin as-itself 165758 103886 14701 -6.4 -33.9 -32.4 9294a9e565
+T26_POLY_BRASS origin cut-bit 191963 0 -1 -129.1 -120.1 -inf f8a47a247d
+T27_SOFT_BRASS origin cut-bit 220160 0 -1 -129.0 -119.8 -inf 62451989fa
+T28_STAB_BRASS origin cut-bit 179900 0 -1 -119.4 -110.0 -inf c09f5d1c74
+T29_AGOGO_BELL origin cut-bit 216340 0 -1 -127.3 -111.1 -inf 6747284935
+T30_CHURCHBELL origin cut-bit 220938 0 -1 -122.1 -109.4 -inf 78226d5a64
+T31_BUBBLES origin cut-bit 217648 0 -1 -107.8 -85.0 -inf fc820c444a
+T32_PSYCHMELLO origin cut-bit 220506 0 -1 -124.5 -116.6 -inf 8402a4b849
+T09_ORGAN_1-legato origin cut-bit 159201 0 -1 -118.9 -112.3 -inf 7c9f335433
+T10_ORGAN_2-legato origin cut-bit 158747 0 -1 -125.1 -115.6 -inf a97272209e
+T15_E__BASS-legato origin cut-bit 158962 0 -1 -128.3 -119.9 -inf 2a1f84bd74
+T16_SYNTH_BASS-legato origin cut-bit 160000 0 -1 -133.4 -123.5 -inf 3fa2b59e8a
+T23_RES_LEAD-legato origin cut-bit 158838 0 -1 -122.0 -113.8 -inf c3dad105ed
+T24_SQUARELEAD-legato origin cut-bit 158964 0 -1 -118.8 -111.7 -inf 88f5ad348d
+T25_SYNC_LEAD-legato origin cut-bit 159464 0 -1 -117.9 -109.9 -inf 99284e4e2a
+A02_SUB_BASS-legato origin cut-bit 159092 0 -1 -123.4 -119.9 -inf 2f80e1cee3
+T09_ORGAN_1-short-rests origin cut-bit 142327 0 -1 -118.8 -111.5 -inf 8e314ed35d
+T10_ORGAN_2-short-rests origin cut-bit 141246 0 -1 -123.2 -114.1 -inf 707a2e12e2
+T15_E__BASS-short-rests origin cut-bit 139660 0 -1 -126.4 -120.0 -inf f8dee42f64
+T16_SYNTH_BASS-short-rests origin cut-bit 155514 0 -1 -129.5 -122.3 -inf fe67b60da8
+T23_RES_LEAD-short-rests origin cut-bit 141694 0 -1 -124.8 -112.9 -inf 2b7cb83c4e
+T24_SQUARELEAD-short-rests origin cut-bit 140994 0 -1 -117.1 -109.9 -inf 76ff819aeb
+T25_SYNC_LEAD-short-rests origin cut-bit 140264 0 -1 -114.9 -109.1 -inf 2d4b7a5d7a
+acid-volume origin cut-bit 142308 0 -1 -127.7 -108.4 -inf 715f70368c
+acid-pan origin differs 212973 141671 11 -8.5 -10.0 -inf 69bd774593
+acid-width-narrow origin differs 283696 283075 11 -12.7 -12.7 -inf 8f48a8b8ab
+acid-width-wide origin differs 283754 283182 9 -6.5 -6.6 -inf 472f126b0e
+acid-eq-bass origin differs 142522 212 11665 -117.9 -117.0 -137.0 ba790e3d51
+acid-eq-treble origin differs 143024 212 11665 -124.5 -112.5 -143.6 063fda141c
+acid-eq-both origin differs 142198 212 11665 -128.9 -110.8 -135.8 4f87482bc2
+acid-fx-flanger origin as-itself 309645 297902 11648 -0.7 -0.2 1.6 f879311abd
+acid-fx-chorus origin as-itself 272486 260149 11648 -4.0 -7.4 -4.0 a4f1f83b85
+acid-fx-StereoChorus origin as-itself 272486 260149 11648 -4.0 -7.4 -4.0 a4f1f83b85
+acid-fx-phaser origin as-itself 314510 302332 11648 3.3 -2.3 -0.2 bcbd4230b0
+acid-fx-TapeWarble origin unsteady # -25.5 -25.5 -1.2 -0.5
+acid-fx-dimension origin as-itself 272847 261064 11648 0.2 -2.6 -1.1 161a8f7491
+acid-fx-grainFX origin unsteady # -31.8 -32.1 -2.4 -2.8
+acid-fx-trio origin differs 296032 296026 11 6.7 9.7 -56.0 57cc1c34b1
+acid-delay origin as-itself 344040 243762 16428 -39.8 -59.3 -59.3 b753931f5d
+acid-delay-pingpong origin differs 312311 188477 16428 -42.8 -61.7 -61.7 11143916ea
+acid-delay-analog origin as-itself 319020 203518 16428 -42.5 -60.3 -60.3 d09874247b
+acid-delay-synced origin cut-bit 220597 0 -1 -132.1 -113.1 -inf aabdd813f3
+acid-decimation origin as-itself 268340 252256 14709 -1.6 -7.9 -7.1 cb47788173
+acid-bitcrush origin cut-bit 114724 0 -1 -132.1 -122.8 -inf 743955f2ae
+acid-smooth-decimation origin as-itself 283240 282370 22 -0.5 -5.5 -5.1 c245b300a5
+acid-smooth-bitcrush origin differs 269436 269436 40 -9.9 7.9 -inf f8a26f7ea4
+acid-compressor origin differs 282822 282566 12 -19.7 -26.0 -27.3 5b721b6dcf
+acid-cable-lfo1-volume origin cut-bit 142070 0 -1 -132.0 -112.7 -inf 0031e88cc8
+acid-cable-lfo1-synced-volume origin cut-bit 142070 0 -1 -132.0 -112.7 -inf 0031e88cc8
+acid-cable-lfo3-delay origin as-itself 431259 420450 6465 -27.2 -39.4 -1.1 90b7fc4223
+acid-arp-synced origin as-itself 185366 170790 38595 -0.1 -0.6 1.7 5864c35f8f
+acid-arp-synced-16ths origin as-itself 226902 223272 2768 0.4 1.4 3.2 e7e995109a
+acid-arp-free origin as-itself 223916 213202 16748 -0.0 -1.4 -1.1 8e9d539fc0
+plain-plain origin as-itself 121080 12078 10 -27.5 -47.2 -46.5 bec8f37854
+plain-lpf-12dB origin unsteady # -33.6 -33.6 -26.2 -25.2
+plain-lpf-24dB origin unsteady # -39.0 -39.0 -24.3 -24.1
+plain-lpf-24dBDrive origin unsteady # -43.6 -43.6 -29.9 -29.6
+plain-lpf-SVF_Band origin differs 229594 228860 2 -27.0 -46.8 -46.9 079ee6c393
+plain-lpf-SVF_Notch origin differs 229594 228860 2 -27.0 -46.8 -46.9 079ee6c393
+plain-lpf-LPG origin differs 230192 230192 0 0.1 -7.0 -45.9 be209cef65
+plain-lpf-drive-open origin unsteady # -34.0 -34.0 -46.0 -45.4
+plain-lpf-SVF_Band-morph origin differs 216964 204094 2 -23.1 -45.1 -47.6 5d8574fbf6
+plain-hpf-HPLadder origin differs 163088 104694 1 -25.0 -45.1 -46.9 c75f0f7d06
+plain-hpf-SVF_Band origin differs 228114 226690 2 -25.6 -45.7 -46.7 1f036fe98b
+plain-hpf-SVF_Notch origin differs 228114 226690 2 -25.6 -45.7 -46.7 1f036fe98b
+plain-route-H2L origin unsteady # -37.0 -37.0 -21.3 -21.0
+plain-route-L2H origin unsteady # -36.7 -36.7 -21.9 -20.9
+plain-route-PARA origin unsteady # -38.2 -38.2 -26.1 -25.0
+plain-envelope-adsr origin differs 397804 354440 44 -33.4 -57.4 -57.8 9efee1f6fc
+plain-envelope-ahd origin differs 440478 440226 44 -9.0 -8.3 -59.2 07abd66ff6
+plain-envelope-ar origin differs 440806 440712 3 -3.8 -4.8 -55.1 4ada31b45e
+plain-envelope-mpe origin differs 440806 440712 3 -3.8 -4.8 -55.1 4ada31b45e
+plain-envelope-curve-0 origin differs 440938 440926 3 -6.5 -5.9 -65.9 1b6c4b8204
+plain-envelope-curve-back origin differs 440948 440942 3 -2.7 -2.8 -62.6 547840d746
+plain-lfo2-sine-pitch origin differs 195424 161884 7 0.0 -39.2 -46.5 364f0a3c9a
+plain-lfo2-triangle-pitch origin as-itself 203678 173870 7 -27.7 -47.4 -46.5 eb7de63e67
+plain-lfo2-square-pitch origin differs 170394 110360 32 0.1 -25.4 -28.2 b0aa05a586
+plain-lfo2-saw-pitch origin as-itself 189800 145638 7 -18.0 -40.7 -38.6 d20b8dd9fe
+plain-lfo2-sah-pitch origin unsteady # -37.4 -37.4 -3.7 0.1
+plain-lfo2-rwalk-pitch origin unsteady # -37.4 -37.4 -12.0 -11.8
+plain-lfo2-warbler-pitch origin unsteady # -37.4 -37.4 -14.5 -7.5
+plain-lfo1-filter origin unsteady # -37.8 -37.8 -25.2 2.8
+plain-cable-velocity-volume origin as-itself 121106 11720 51 -26.8 -48.6 -46.8 90a3fda484
+plain-cable-note-filter origin unsteady # -34.9 -34.9 -24.7 -24.1
+plain-cable-envelope2-filter origin unsteady # -40.1 -40.1 -22.0 -22.8
+plain-cable-envelope2-pitch origin differs 224966 219796 26 0.0 -29.2 -29.3 0749134226
+plain-cable-velocity-pan origin as-itself 116852 2637 11025 -27.5 -47.0 -46.4 e1e320f2fd
+plain-cable-depth origin as-itself 200946 173118 21 -22.0 -45.8 -43.2 44cf465051
+plain-saturation-legacy origin as-itself 116764 2332 11050 -13.9 -41.8 -41.4 19bec149f0
+plain-saturation-smooth origin differs 230170 230168 0 -6.0 -6.1 -46.3 e58f614ea4
+plain-wavefold origin differs 121028 11968 20 -25.8 -48.3 -49.2 81454921bc
+plain-portamento origin as-itself 209732 189530 10 4.6 -32.2 -32.2 220b3e41b2
+plain-unison origin as-itself 125700 12034 0 -28.3 -48.1 -46.7 29ed6170fd
+plain-volume origin as-itself 119268 8144 22 -27.5 -47.2 -46.5 0e6eed613b
+plain-pan origin as-itself 152579 39508 0 -27.5 -47.2 -46.5 01834375bb
+plain-width-narrow origin differs 230163 230160 0 -12.7 -12.7 -46.5 6f0286cc40
+plain-width-wide origin differs 230165 230160 0 -16.0 -13.6 -46.5 fc59070a4b
+plain-eq-bass origin differs 125500 22468 116 -25.5 -45.0 -45.8 9d15f67aec
+plain-eq-treble origin as-itself 120204 13386 60 -27.4 -47.2 -46.5 38c0347954
+plain-eq-both origin as-itself 139316 39234 14 -28.1 -42.8 -42.8 bc23e07370
+plain-fx-flanger origin as-itself 344388 324001 13 1.0 -0.4 1.3 fa77fa97d1
+plain-fx-chorus origin as-itself 220850 210436 15 2.5 -5.0 -2.5 fc5b5c79a7
+plain-fx-StereoChorus origin as-itself 220850 210436 15 2.5 -5.0 -2.5 fc5b5c79a7
+plain-fx-phaser origin as-itself 373680 364736 13 2.9 -0.7 0.3 e98c8306e5
+plain-fx-TapeWarble origin unsteady # -32.2 -32.2 -2.7 -0.2
+plain-fx-dimension origin as-itself 220751 210383 93 5.4 -1.6 0.0 cc9d180cdd
+plain-fx-grainFX origin unsteady # -38.4 -38.8 -1.5 -1.7
+plain-fx-trio origin differs 257802 257796 0 3.7 5.9 -39.9 1640c5ad6b
+plain-delay origin as-itself 410396 386358 10 -24.2 -44.9 -44.4 7997374651
+plain-delay-pingpong origin as-itself 374629 316845 10 -24.3 -45.9 -45.3 ebea2ba79b
+plain-delay-analog origin as-itself 405988 377676 10 -24.7 -45.2 -44.7 1c185f8c5e
+plain-delay-synced origin as-itself 384583 327147 10 -28.4 -47.0 -46.3 37ff34f6e7
+plain-decimation origin as-itself 219386 208862 127 -0.8 -13.7 -11.0 325a6e49a1
+plain-bitcrush origin differs 113688 278 11152 0.0 -26.1 -30.7 0fcb18a21a
+plain-smooth-decimation origin differs 230204 230200 0 1.1 -6.8 -7.3 5e900ec44e
+plain-smooth-bitcrush origin differs 227418 227418 6 6.7 14.5 -39.0 977db77dca
+plain-compressor origin as-itself 229886 229574 0 -20.0 -33.7 -32.3 a09d5bf229
+plain-cable-lfo1-volume origin as-itself 121080 12078 10 -27.5 -47.2 -46.5 bec8f37854
+plain-cable-lfo1-synced-volume origin as-itself 121080 12078 10 -27.5 -47.2 -46.5 bec8f37854
+plain-cable-lfo3-delay origin as-itself 429824 417744 10 -21.5 -42.2 -1.2 029d1f6cfd
+plain-arp-synced origin differs 52852 6298 10 -10.6 -31.8 -35.3 584d3a0717
+plain-arp-synced-16ths origin differs 95976 72172 10 4.6 -17.1 -26.8 964b88b997
+plain-arp-free origin differs 115566 101660 10 5.1 0.8 -0.2 efa416f921
+drum-slope-half origin cut-bit 151738 0 -1 -131.3 -116.4 -inf bd8bd670e9
+drum-slope-most origin cut-bit 151448 0 -1 -131.3 -116.7 -inf f289fbd9fc
+drum-slope-least origin cut-bit 167374 0 -1 -131.3 -115.9 -inf b6e8923df1
+drum-eq-frequency origin cut-bit 167282 0 -1 -131.3 -115.9 -inf 09a350a32c
+drum-eq-boost origin cut-bit 167394 0 -1 -131.6 -116.0 -inf c8d108b226
+drum-eq-cut origin cut-bit 167484 0 -1 -132.0 -115.7 -inf c05fe626ef
+drum-eq-lowest-most origin cut-bit 166788 0 -1 -138.2 -124.1 -inf 1572416ec5
+drum-eq-highest-most origin cut-bit 168248 0 -1 -138.5 -119.6 -inf ef3335aea9
+drum-eq-lowest-least origin cut-bit 167582 0 -1 -129.8 -112.7 -inf 2697a3e980
+drum-width-half origin cut-bit 167269 0 -1 -131.4 -115.9 -inf 60cc5d92a3
+drum-width-most origin cut-bit 166823 0 -1 -131.5 -115.9 -inf dbcca9e6d6
+drum-all origin cut-bit 151214 0 -1 -131.7 -116.7 -inf 1277f1af1d
+drum-all-most origin cut-bit 151254 0 -1 -138.5 -120.9 -inf 1459d4ef2e
+drum-all-tone origin cut-bit 89732 0 -1 -132.7 -117.6 -inf 4f445a7b12
+drum-all-noise origin cut-bit 118403 0 -1 -127.4 -114.9 -inf fc67a0548b
+drum-all-vibrato origin cut-bit 191522 0 -1 -131.3 -118.9 -inf 30d2dabf7e
+drum-all-click origin cut-bit 173716 0 -1 -138.5 -126.3 -inf addfbb30f1
+drum-all-clap origin cut-bit 112406 0 -1 -134.6 -120.5 -inf 3bf7b22c71
