@@ -20,6 +20,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check the Mac zip rules on small archives
         run: tests/check_mac_bundle_test.sh
+      - name: The shell reaches the engine through its one interface
+        run: |
+          python3 -m unittest discover -v -s tests/interface
+          python3 tests/interface/check.py
 
   linux:
     runs-on: ubuntu-24.04
