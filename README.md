@@ -16,8 +16,12 @@ played in Ableton Live 12 on one Mac, and in no other DAW.
   `DELUQ_PICTURES=<folder>` with `deluq_plugin_tests "[window]"` writes a picture of each state.
 - **DeluQ FX**, the effect (`plugins/deluq_fx`): the song's reverb and HAZE, DeluQ's texture effect, for return tracks. More
   [below](#deluq-fx).
-- What the synths play through: the engine of the Deluge firmware 1.3 (`engine/deluge`) and the code between it and the host
-  (`common`, `plugins/deluge_synth`), a [JUCE](https://juce.com) plugin.
+- What talks to the host and the window, a [JUCE](https://juce.com) plugin, are DeluQ's own (`plugins/deluq/Deluq*`). They reach what
+  makes the sound through one file, `DeluqEngine.h`, and CI fails if anything goes past it (`tests/interface/check.py`).
+- Behind that file: `plugins/deluq/firmware13`, which drives the engine of the Deluge firmware 1.3 (`engine/deluge`) with the six synths in
+  it, and `common`, the code between that engine and a host.
+- The screens of the Deluge's own synths (`plugins/deluq/deluge_screens`). They are built and tested, but aren't in the plugin yet.
+  `tests/interface/screens.txt` lists where they still go past the one file.
 
 ## Credits
 
@@ -26,16 +30,18 @@ That engine in a plugin is the work of [@wargoth](https://github.com/wargoth): D
 [Skeyelab/deluge-vst](https://github.com/Skeyelab/deluge-vst): notes start on their own sample, a synced arpeggiator steps on the
 beat, the delay at 48 kHz is short, and more. deluge-vst and DeluQ Plugins are now separate projects. How a single correction is
 taken over from there is in [docs/CORRECTIONS.md](docs/CORRECTIONS.md), and deluge-vst's own readme is kept in
-[docs/deluge-vst-readme.md](docs/deluge-vst-readme.md).
+[docs/deluge-vst-readme.md](docs/deluge-vst-readme.md). Its two plugins, DelugeSynth and DelugeFX, aren't built here any more. The screens
+above and most of `firmware13` and `common` are its code.
 
 ## What is planned
 
 1. A signed build for Macs with Apple silicon.
 2. Full editing in the window, synth by synth. It has the eight knobs now.
 3. A window of its own for DeluQ FX, which shows a plain list of its values now.
+4. The Deluge's own synths in DeluQ, with their screens, beside its six. There is no date.
 
-The Deluge's own synths aren't in DeluQ. For those there is [deluge-vst](https://github.com/wargoth/deluge-vst), which this
-installs beside.
+Today DeluQ plays its six synths and refuses a preset for one of the Deluge's own. For those there is
+[deluge-vst](https://github.com/wargoth/deluge-vst), which this installs beside.
 
 ## DeluQ FX
 

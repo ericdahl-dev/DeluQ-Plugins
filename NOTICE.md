@@ -4,7 +4,7 @@ Changes to files of others were made for DeluQ Plugins from December 29, 2026 on
 
 | Part | From | License | Changed |
 | --- | --- | --- | --- |
-| `common`, `plugins`, `scripts`, `tests`, `engine/host_shim`, build files | [deluge-vst](https://github.com/wargoth/deluge-vst), wargoth, commit `1f3504f4`, by way of [Skeyelab/deluge-vst](https://github.com/Skeyelab/deluge-vst) (`docs/CORRECTIONS.md`) | GPL-3.0-or-later (`LICENSE`) | yes |
+| `common`, `plugins/deluq/firmware13`, `plugins/deluq/deluge_screens`, parts of the rest of `plugins`, `scripts`, `tests`, `engine/host_shim`, build files | [deluge-vst](https://github.com/wargoth/deluge-vst), wargoth, commit `1f3504f4`, by way of [Skeyelab/deluge-vst](https://github.com/Skeyelab/deluge-vst) (`docs/CORRECTIONS.md`) | GPL-3.0-or-later (`LICENSE`) | yes |
 | `engine/deluge` | [DelugeFirmware](https://github.com/SynthstromAudible/DelugeFirmware) 1.3, Synthstrom Audible and contributors, by way of deluge-vst (`UPSTREAM_SYNC.md`) | GPL-3.0-or-later | yes, by deluge-vst and here |
 | `engine/deluge/dsp/dx` | the DX7 code of music-synthesizer-for-android and Dexed, by way of the firmware | Apache-2.0 | see its files |
 | `engine/deluge/dsp/reverb/mutable` | Emilie Gillet, by way of the firmware | MIT | see its files |
