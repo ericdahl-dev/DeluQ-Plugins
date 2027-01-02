@@ -109,12 +109,10 @@ NOT_HERE("SampleLowLevelReader::reassessReassessmentLocation", _ZN20SampleLowLev
 NOT_HERE("SampleLowLevelReader::setupClusersForInitialPlay", _ZN20SampleLowLevelReader26setupClusersForInitialPlayEP19SamplePlaybackGuideP6Sampleibi)
 NOT_HERE("SampleLowLevelReader::setupForPlayPosMovedIntoNewCluster", _ZN20SampleLowLevelReader34setupForPlayPosMovedIntoNewClusterEP19SamplePlaybackGuideP6Sampleii)
 NOT_HERE("SampleLowLevelReader::unassignAllReasons", _ZN20SampleLowLevelReader18unassignAllReasonsEb)
-NOT_HERE("SamplePlaybackGuide::SamplePlaybackGuide", _ZN19SamplePlaybackGuideC2Ev)
 NOT_HERE("SamplePlaybackGuide::adjustPitchToCorrectDriftFromSync", _ZN19SamplePlaybackGuide33adjustPitchToCorrectDriftFromSyncEP11VoiceSamplei)
 NOT_HERE("SamplePlaybackGuide::getFinalClusterIndex", _ZN19SamplePlaybackGuide20getFinalClusterIndexEP6SamplebPi)
 NOT_HERE("SamplePlaybackGuide::getNumSamplesLaggingBehindSync", _ZN19SamplePlaybackGuide30getNumSamplesLaggingBehindSyncEP11VoiceSample)
 NOT_HERE("SamplePlaybackGuide::getSyncedNumSamplesIn", _ZN19SamplePlaybackGuide21getSyncedNumSamplesInEv)
-NOT_HERE("SamplePlaybackGuide::setupPlaybackBounds", _ZN19SamplePlaybackGuide19setupPlaybackBoundsEb)
 NOT_HERE("SampleRecorder::feedTrack", _ZN14SampleRecorder9feedTrackESt4spanI12StereoSampleLm18446744073709551615EEh)
 NOT_HERE("Session::willClipContinuePlayingAtEnd", _ZN7Session28willClipContinuePlayingAtEndEPK29ModelStackWithTimelineCounter)
 NOT_HERE("Song::getNoteLengthName", _ZNK4Song17getNoteLengthNameER9StringBufjPKcb)
@@ -169,7 +167,6 @@ ZEROS(display) // display
 ZEROS(midiEngine) // midiEngine
 ZEROS(runtimeFeatureSettings) // runtimeFeatureSettings
 ZEROS(session) // session
-ZEROS(_ZTI19SamplePlaybackGuide) // typeinfo for SamplePlaybackGuide
 
 // The firmware's settings as they are when it is new
 extern "C" {

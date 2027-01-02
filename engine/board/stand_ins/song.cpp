@@ -3,6 +3,7 @@
 #include "model/song/song.h"
 #include "model/clip/deferred_note_ons.h"
 #include "model/model_stack.h"
+#include "model/sample/sample_playback_guide.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound.h"
@@ -73,6 +74,13 @@ void forgetNoteOff(Sound const*, int32_t) {
 void forgetSound(Sound const*) {
 }
 } // namespace DeferredNoteOns
+
+// ---- every voice has two of these, and only one of samples uses them
+SamplePlaybackGuide::SamplePlaybackGuide() {
+}
+void SamplePlaybackGuide::setupPlaybackBounds(bool) {
+	per_plugin::notHere("SamplePlaybackGuide::setupPlaybackBounds");
+}
 
 void AudioEngine::registerSideChainHit(int32_t strength) {
 	auto& pending = per_plugin::own<SideChainHitPending>();
